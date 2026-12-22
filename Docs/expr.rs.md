@@ -8,15 +8,15 @@ nesting limit and the stack guard.
 
 | Function | Line | Description |
 |---|---|---|
-| `tokenize(c: &[char], info: &TagInfo, unknown: bool) -> Result<Vec<Value>, String>` | 277 | Splits `c` into tokens. `unknown = true` means method tokens get placeholder positions (see [Method](#method)). |
-| `value_of(raw: &str, info, unknown) -> Result<Value, String>` | 190 | Returns `{"string": raw, "array": tokenize(raw)}`. This is the shape of every expression, value and argument. |
-| `split_args(c) -> Result<Vec<String>, String>` | 154 | Splits method arguments on top-level commas. Text inside quotes and `()`, `[]`, `{}` is kept together, and spaces are kept in the raw text. One trailing comma is allowed (`f(1, 2,)`, as in PHP), and `f()` has no arguments. An empty argument anywhere else (`f(1,,2)`, `f(,1)`) gives the error `empty argument`. |
-| `is_keyword(word) -> bool` | 185 | `as`, `and`, `or`, `xor`, `instanceof`, `true`, `false`, `null` (any case): words that stay words before a parenthesis with a space in between (see [Method](#method)). |
-| `find_close(c, open) -> Option<usize>` | 123 | Index of the bracket that closes the `(`, `[` or `{` at `open`. Quotes are skipped. |
-| `var_name_end(c, s) -> usize` | 56 | Where a variable name that starts at `s` ends (see [Variable](#variable)). |
-| `is_ident(ch) -> bool` | 92 | A name character: letter, digit, `_`, `.` or `\`. |
-| `obj(items) -> Value` | 78 | Builds an object `Value` from `(key, value)` pairs, keeping their order. |
-| `struct TagInfo` | 84 | Position of the enclosing tag (`tag`, `line`, `length`, `start`, `end`), copied onto method tokens. |
+| `tokenize(c: &[char], info: &TagInfo, unknown: bool) -> Result<Vec<Value>, String>` | 392 | Splits `c` into tokens. `unknown = true` means method tokens get placeholder positions (see [Method](#method)). |
+| `value_of(raw: &str, info, unknown) -> Result<Value, String>` | 258 | Returns `{"string": raw, "array": tokenize(raw)}`. This is the shape of every expression, value and argument. |
+| `split_args(c) -> Result<Vec<String>, String>` | 209 | Splits method arguments on top-level commas. Text inside quotes and `()`, `[]`, `{}` is kept together, and spaces are kept in the raw text. One trailing comma is allowed (`f(1, 2,)`, as in PHP), and `f()` has no arguments. An empty argument anywhere else (`f(1,,2)`, `f(,1)`) gives the error `empty argument`. |
+| `is_keyword(word) -> bool` | 250 | `as`, `and`, `or`, `xor`, `instanceof`, `true`, `false`, `null` (any case): words that stay words before a parenthesis with a space in between (see [Method](#method)). |
+| `find_close(c, open) -> Option<usize>` | 163 | Index of the bracket that closes the `(`, `[` or `{` at `open`. Quotes are skipped. |
+| `var_name_end(c, s) -> usize` | 69 | Where a variable name that starts at `s` ends (see [Variable](#variable)). |
+| `is_ident(ch) -> bool` | 118 | A name character: letter, digit, `_`, `.` or `\`. |
+| `obj(items) -> Value` | 102 | Builds an object `Value` from `(key, value)` pairs, keeping their order. |
+| `struct TagInfo` | 110 | Position of the enclosing tag (`tag`, `line`, `length`, `start`, `end`), copied onto method tokens. |
 
 ## Tokens
 
@@ -186,11 +186,11 @@ crashing the program:
 | Item | Line | Description |
 |---|---|---|
 | `MAX_EXPR_DEPTH` | 6 | 1024: default deepest nesting of method calls and arrays. [`-limit.nesting=`](main.rs.md#arguments-and-options) changes it. |
-| `expr_limit()` / `set_expr_limit(n)` | 14 / 16 | Read or change the limit **for the current thread**. Note: `compile()` runs on its own new thread, so calling `set_expr_limit` before `compile()` has no effect on it. Only a direct call to `expr::tokenize` uses it; for a file, use `compile_file_with` and `Options::nesting`. |
-| `too_deep()` | 18 | The message `expression nested deeper than 1024 levels (raise it with -limit.nesting=)`. |
-| `guard_stack(size)` | 35 | Called first on a new thread with a `size`-byte stack. Marks how low the stack may go, keeping a safety margin (a quarter of the stack, at most 1 MB). |
-| `stack_check()` | 42 | Fails before the stack runs out. Called on every level of recursion. |
-| `struct Nest` | 66 | Counts the current depth. The count is restored on every exit, also after an error. |
+| `expr_limit()` / `set_expr_limit(n)` | 14 / 18 | Read or change the limit **for the current thread**. Note: `compile()` runs on its own new thread, so calling `set_expr_limit` before `compile()` has no effect on it. Only a direct call to `expr::tokenize` uses it; for a file, use `compile_file_with` and `Options::nesting`. |
+| `too_deep()` | 22 | The message `expression nested deeper than 1024 levels (raise it with -limit.nesting=)`. |
+| `guard_stack(size)` | 44 | Called first on a new thread with a `size`-byte stack. Marks how low the stack may go, keeping a safety margin (a quarter of the stack, at most 1 MB). |
+| `stack_check()` | 51 | Fails before the stack runs out. Called on every level of recursion. |
+| `struct Nest` | 81 | Counts the current depth. The count is restored on every exit, also after an error. |
 
 ## Errors
 

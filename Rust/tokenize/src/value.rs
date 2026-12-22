@@ -30,22 +30,38 @@ impl Value {
     }
 
     pub fn as_str(&self) -> Option<&str> {
-        if let Value::String(s) = self { Some(s) } else { None }
+        if let Value::String(s) = self {
+            Some(s)
+        } else {
+            None
+        }
     }
 
     pub fn as_i64(&self) -> Option<i64> {
-        if let Value::Int(i) = self { Some(*i) } else { None }
+        if let Value::Int(i) = self {
+            Some(*i)
+        } else {
+            None
+        }
     }
 
     pub fn as_bool(&self) -> Option<bool> {
-        if let Value::Bool(b) = self { Some(*b) } else { None }
+        if let Value::Bool(b) = self {
+            Some(*b)
+        } else {
+            None
+        }
     }
 
     /// Key/value pairs of an object or array (array keys are their indexes).
     pub fn entries(&self) -> Vec<(String, &Value)> {
         match self {
             Value::Object(o) => o.iter().map(|(k, v)| (k.clone(), v)).collect(),
-            Value::Array(a) => a.iter().enumerate().map(|(i, v)| (i.to_string(), v)).collect(),
+            Value::Array(a) => a
+                .iter()
+                .enumerate()
+                .map(|(i, v)| (i.to_string(), v))
+                .collect(),
             _ => Vec::new(),
         }
     }
@@ -66,14 +82,27 @@ impl Value {
     /// Serialize as JSON. `pretty` uses 4-space indentation like PHP's JSON_PRETTY_PRINT.
     /// Uses an explicit stack instead of recursion, so a deeply nested value cannot overflow the thread's stack.
     pub fn to_json(&self, pretty: bool) -> String {
-        enum Job<'a> { Value(&'a Value, usize), Text(&'static str), Newline(usize), Key(&'a str) }
+        enum Job<'a> {
+            Value(&'a Value, usize),
+            Text(&'static str),
+            Newline(usize),
+            Key(&'a str),
+        }
         let mut out = String::new();
         let mut jobs = vec![Job::Value(self, 0)];
         while let Some(job) = jobs.pop() {
             match job {
                 Job::Text(t) => out.push_str(t),
-                Job::Newline(d) => if pretty { out.push('\n'); out.push_str(&"    ".repeat(d)); },
-                Job::Key(k) => { escape_json(k, &mut out); out.push_str(if pretty { ": " } else { ":" }); }
+                Job::Newline(d) => {
+                    if pretty {
+                        out.push('\n');
+                        out.push_str(&"    ".repeat(d));
+                    }
+                }
+                Job::Key(k) => {
+                    escape_json(k, &mut out);
+                    out.push_str(if pretty { ": " } else { ":" });
+                }
                 Job::Value(v, depth) => match v {
                     Value::Null => out.push_str("null"),
                     Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
@@ -92,7 +121,9 @@ impl Value {
                         for (i, x) in a.iter().enumerate().rev() {
                             jobs.push(Job::Value(x, depth + 1));
                             jobs.push(Job::Newline(depth + 1));
-                            if i > 0 { jobs.push(Job::Text(",")); }
+                            if i > 0 {
+                                jobs.push(Job::Text(","));
+                            }
                         }
                     }
                     Value::Object(o) => {
@@ -103,7 +134,9 @@ impl Value {
                             jobs.push(Job::Value(x, depth + 1));
                             jobs.push(Job::Key(k));
                             jobs.push(Job::Newline(depth + 1));
-                            if i > 0 { jobs.push(Job::Text(",")); }
+                            if i > 0 {
+                                jobs.push(Job::Text(","));
+                            }
                         }
                     }
                 },
@@ -124,10 +157,14 @@ impl PartialEq for Value {
                 (Value::Int(a), Value::Int(b)) if a == b => {}
                 (Value::Float(a), Value::Float(b)) if a == b => {}
                 (Value::String(a), Value::String(b)) if a == b => {}
-                (Value::Array(a), Value::Array(b)) if a.len() == b.len() => pairs.extend(a.iter().zip(b.iter())),
+                (Value::Array(a), Value::Array(b)) if a.len() == b.len() => {
+                    pairs.extend(a.iter().zip(b.iter()))
+                }
                 (Value::Object(a), Value::Object(b)) if a.len() == b.len() => {
                     for ((ka, va), (kb, vb)) in a.iter().zip(b.iter()) {
-                        if ka != kb { return false; }
+                        if ka != kb {
+                            return false;
+                        }
                         pairs.push((va, vb));
                     }
                 }
@@ -144,8 +181,16 @@ impl Drop for Value {
     fn drop(&mut self) {
         fn take(v: &mut Value, into: &mut Vec<Value>) {
             match v {
-                Value::Array(a) => if let Some(items) = Arc::get_mut(a) { into.append(items); },
-                Value::Object(o) => if let Some(items) = Arc::get_mut(o) { into.extend(items.drain(..).map(|(_, x)| x)); },
+                Value::Array(a) => {
+                    if let Some(items) = Arc::get_mut(a) {
+                        into.append(items);
+                    }
+                }
+                Value::Object(o) => {
+                    if let Some(items) = Arc::get_mut(o) {
+                        into.extend(items.drain(..).map(|(_, x)| x));
+                    }
+                }
                 _ => {}
             }
         }
@@ -173,9 +218,33 @@ fn escape_json(s: &str, out: &mut String) {
     out.push('"');
 }
 
-impl From<&str> for Value { fn from(s: &str) -> Self { Value::String(Arc::new(s.to_string())) } }
-impl From<String> for Value { fn from(s: String) -> Self { Value::String(Arc::new(s)) } }
-impl From<i64> for Value { fn from(i: i64) -> Self { Value::Int(i) } }
-impl From<i32> for Value { fn from(i: i32) -> Self { Value::Int(i as i64) } }
-impl From<f64> for Value { fn from(f: f64) -> Self { Value::Float(f) } }
-impl From<bool> for Value { fn from(b: bool) -> Self { Value::Bool(b) } }
+impl From<&str> for Value {
+    fn from(s: &str) -> Self {
+        Value::String(Arc::new(s.to_string()))
+    }
+}
+impl From<String> for Value {
+    fn from(s: String) -> Self {
+        Value::String(Arc::new(s))
+    }
+}
+impl From<i64> for Value {
+    fn from(i: i64) -> Self {
+        Value::Int(i)
+    }
+}
+impl From<i32> for Value {
+    fn from(i: i32) -> Self {
+        Value::Int(i as i64)
+    }
+}
+impl From<f64> for Value {
+    fn from(f: f64) -> Self {
+        Value::Float(f)
+    }
+}
+impl From<bool> for Value {
+    fn from(b: bool) -> Self {
+        Value::Bool(b)
+    }
+}

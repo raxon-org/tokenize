@@ -12,10 +12,10 @@ The module itself is internal, but the library re-exports `STACK_SIZE`, `MIN_STA
 | Item | Line | Description |
 |---|---|---|
 | `STACK_SIZE` | 7 | The thread's default stack; [`-limit.memory=`](main.rs.md#arguments-and-options) changes it. **32 MB** in release builds, **256 MB** in debug builds (a debug build uses much more stack per call). Only the part actually used costs memory. |
-| `MIN_STACK_SIZE` | 10 | 1 MB: the smallest size `parse_size` accepts. |
-| `parse_size(s)` | 13 | Reads a size such as `64M`, `1g`, `2048KB` or `67108864` (bytes). |
-| `with_big_stack(f)` | 33 | Runs `f` with `STACK_SIZE`. Used by [`compile`](parser.rs.md). |
-| `with_stack(size, f)` | 38 | Starts a thread named `raxon-tokenizer` with a `size`-byte stack. Used by `compile_file` and `compile_file_with`. It calls [`guard_stack`](expr.rs.md#nesting-limit-and-stack-guard) first, then `f`, and waits for the result. A panic inside is passed on to the caller. |
+| `MIN_STACK_SIZE` | 14 | 1 MB: the smallest size `parse_size` accepts. |
+| `parse_size(s)` | 17 | Reads a size such as `64M`, `1g`, `2048KB` or `67108864` (bytes). |
+| `with_big_stack(f)` | 47 | Runs `f` with `STACK_SIZE`. Used by [`compile`](parser.rs.md). |
+| `with_stack(size, f)` | 54 | Starts a thread named `raxon-tokenizer` with a `size`-byte stack. Used by `compile_file` and `compile_file_with`. It calls [`guard_stack`](expr.rs.md#nesting-limit-and-stack-guard) first, then `f`, and waits for the result. A panic inside is passed on to the caller. |
 
 ## Errors
 

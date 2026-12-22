@@ -9,11 +9,11 @@ each tag, and builds the result: an object keyed by line number. The inside of e
 | Function | Line | Description |
 |---|---|---|
 | `compile_file(path: &str) -> Result<Value, String>` | 5 | Reads the file (UTF-8) and tokenizes it on a thread with the default stack. A read error becomes `"<path>: <system error>"`. |
-| `struct Options` | 9 | The limits: `stack_size` in bytes (`-limit.memory=`) and `nesting` (`-limit.nesting=`). `Options::default()` gives the defaults. |
-| `compile_file_with(path: &str, options: &Options) -> Result<Value, String>` | 21 | `compile_file` with other limits. |
-| `compile(source: &str) -> Result<Value, String>` | 30 | Tokenizes `source` on a big-stack thread (see [stack.rs](stack.rs.md)) and returns the result. |
-| `compile_inner(source)` | 34 | *(crate-internal)* The actual work, on the current thread. |
-| `runaway_quote(inner)` | 159 | *(crate-internal)* Detects `'C:\'}}`-style mistakes, to explain an error better. |
+| `struct Options` | 11 | The limits: `stack_size` in bytes (`-limit.memory=`) and `nesting` (`-limit.nesting=`). `Options::default()` gives the defaults. |
+| `compile_file_with(path: &str, options: &Options) -> Result<Value, String>` | 28 | `compile_file` with other limits. |
+| `compile(source: &str) -> Result<Value, String>` | 37 | Tokenizes `source` on a big-stack thread (see [stack.rs](stack.rs.md)) and returns the result. |
+| `compile_inner(source)` | 41 | *(crate-internal)* The actual work, on the current thread. |
+| `runaway_quote(inner)` | 245 | *(crate-internal)* Detects `'C:\'}}`-style mistakes, to explain an error better. |
 
 ## How the source is read
 
@@ -40,7 +40,7 @@ marker node. A literal block can't contain `{{/literal}}` itself.
 
 ## How a tag's kind is chosen
 
-The text between `{{` and `}}` is trimmed. Then `parse_tag` (line 207) tries these in order. The **first** that
+The text between `{{` and `}}` is trimmed. Then `parse_tag` (line 355) tries these in order. The **first** that
 fits wins:
 
 ### 1. Marker: `{{name}}` or `{{/name}}`
@@ -122,9 +122,9 @@ Errors from inside a tag get ` (line L, column C)` added, which is where the tag
 
 | Function | Line | What it does |
 |---|---|---|
-| `find_literal_end(c, j)` | 102 | Where the next `{{/literal}}` starts. |
-| `push(out, line, node)` | 119 | Adds a node to the array of its line. |
-| `flush_text(...)` | 126 | Turns the collected text into a single- or multi-line text node. |
-| `unterminated_tag(...)` | 181 | Builds the "unterminated tag / string" message. |
-| `find_tag_end(c, j)` | 211 | Index of the `}}` that closes a tag, skipping quoted strings. |
-| `parse_tag(inner, info)` | 226 | Picks marker / method / variable / expression and builds that node. |
+| `find_literal_end(c, j)` | 146 | Where the next `{{/literal}}` starts. |
+| `push(out, line, node)` | 169 | Adds a node to the array of its line. |
+| `flush_text(...)` | 176 | Turns the collected text into a single- or multi-line text node. |
+| `unterminated_tag(...)` | 278 | Builds the "unterminated tag / string" message. |
+| `find_tag_end(c, j)` | 331 | Index of the `}}` that closes a tag, skipping quoted strings. |
+| `parse_tag(inner, info)` | 355 | Picks marker / method / variable / expression and builds that node. |

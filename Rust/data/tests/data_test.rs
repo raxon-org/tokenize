@@ -1,6 +1,8 @@
 use raxon_data::{Data, Value};
 
-fn s(v: &str) -> Value { Value::from(v) }
+fn s(v: &str) -> Value {
+    Value::from(v)
+}
 
 #[test]
 fn set_and_get_nested() {
@@ -94,7 +96,10 @@ fn select_matches_criteria() {
         x.data().clone()
     };
     let mut d = Data::new();
-    d.set("items", Value::array(vec![item(1, "a"), item(2, "b"), item(3, "a")]));
+    d.set(
+        "items",
+        Value::array(vec![item(1, "a"), item(2, "b"), item(3, "a")]),
+    );
     let found = d.select("items", &[("kind", s("a"))]);
     assert_eq!(found.len(), 2);
     assert!(d.select("items", &[("kind", s("zzz"))]).is_empty());
@@ -155,7 +160,13 @@ fn patch_nested_key_flattens() {
     let mut src = d.clone();
     src.do_not_nest_key(Some(true));
     let patched = src.patch_nested_key();
-    let find = |k: &str| patched.entries().into_iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
+    let find = |k: &str| {
+        patched
+            .entries()
+            .into_iter()
+            .find(|(n, _)| n == k)
+            .map(|(_, v)| v.clone())
+    };
     assert_eq!(find("a.b.c"), Some(Value::Int(1)));
     assert_eq!(find("a.d"), Some(Value::Int(2)));
     assert_eq!(find("top"), Some(Value::Int(3)));
@@ -184,12 +195,26 @@ fn parameter_lookup() {
     assert_eq!(Data::parameter(&args, "name", 0), Some(s("Bob")));
     assert_eq!(Data::parameter(&args, "missing", 0), None);
     assert_eq!(Data::parameter(&args, "name", 5), None);
-    assert_eq!(Data::parameter(&args, "Raxon\\Module\\app", 0), Some(Value::Bool(true)));
+    assert_eq!(
+        Data::parameter(&args, "Raxon\\Module\\app", 0),
+        Some(Value::Bool(true))
+    );
 }
 
 #[test]
 fn flags_parsing() {
-    let f = Data::flags(&["--force", "--count=3", "--ratio=1.5", "--on=true", "--off=false", "--none=null", "--name=x", "-v", "plain", "--a.b=1"]);
+    let f = Data::flags(&[
+        "--force",
+        "--count=3",
+        "--ratio=1.5",
+        "--on=true",
+        "--off=false",
+        "--none=null",
+        "--name=x",
+        "-v",
+        "plain",
+        "--a.b=1",
+    ]);
     let d = Data::from_value(f);
     assert_eq!(d.get("force"), Some(&Value::Bool(true)));
     assert_eq!(d.get("count"), Some(&Value::Int(3)));
@@ -219,7 +244,10 @@ fn json_output() {
     d.set("a", 1);
     d.set("b.c", "x\"y");
     d.set("l", Value::array(vec![Value::Bool(true), Value::Null]));
-    assert_eq!(d.data().to_json(false), r#"{"a":1,"b":{"c":"x\"y"},"l":[true,null]}"#);
+    assert_eq!(
+        d.data().to_json(false),
+        r#"{"a":1,"b":{"c":"x\"y"},"l":[true,null]}"#
+    );
     let pretty = d.data().to_json(true);
     assert!(pretty.starts_with("{\n    \"a\": 1,"));
 }
@@ -249,7 +277,10 @@ fn setting_an_array_element_replaces_it_in_place() {
     d.set("a.1", 8);
     d.set("a.3", 7); // the next index appends
     assert_eq!(d.get("a").unwrap().to_json(false), "[9,8,3,7]");
-    d.set("m", Value::array(vec![Value::array(vec![1.into(), 2.into()])]));
+    d.set(
+        "m",
+        Value::array(vec![Value::array(vec![1.into(), 2.into()])]),
+    );
     d.set("m.0.1", 5);
     assert_eq!(d.get("m").unwrap().to_json(false), "[[1,5]]");
     // an object key still moves to the end, like PHP
@@ -285,14 +316,27 @@ fn long_paths_do_not_use_the_stack() {
 
 #[test]
 fn floats_stay_floats_in_json() {
-    let v = Value::array(vec![1.0.into(), 0.1.into(), 1e300.into(), (-0.0).into(), f64::NAN.into(), 2.into()]);
+    let v = Value::array(vec![
+        1.0.into(),
+        0.1.into(),
+        1e300.into(),
+        (-0.0).into(),
+        f64::NAN.into(),
+        2.into(),
+    ]);
     assert_eq!(v.to_json(false), "[1.0,0.1,1e300,-0.0,null,2]");
 }
 
 #[test]
 fn comparing_values_built_from_shared_copies_is_fast() {
     // `[a, a]` 64 times is 2^64 leaves but only 65 distinct arrays; comparing used to visit every leaf (forever)
-    let doubled = |leaf: Value| { let mut v = Value::array(vec![leaf]); for _ in 0..64 { v = Value::array(vec![v.clone(), v]); } v };
+    let doubled = |leaf: Value| {
+        let mut v = Value::array(vec![leaf]);
+        for _ in 0..64 {
+            v = Value::array(vec![v.clone(), v]);
+        }
+        v
+    };
     let (a, b, c) = (doubled(1.into()), doubled(1.into()), doubled(2.into()));
     assert!(a == b);
     assert!(a != c);
@@ -300,15 +344,22 @@ fn comparing_values_built_from_shared_copies_is_fast() {
     assert!(Value::array(vec![a.clone(), 1.into()]) != Value::array(vec![b.clone(), 2.into()]));
     // objects too
     let mut o = Value::object_from(vec![("k".into(), 1.into())]);
-    for _ in 0..64 { o = Value::object_from(vec![("x".into(), o.clone()), ("y".into(), o)]); }
+    for _ in 0..64 {
+        o = Value::object_from(vec![("x".into(), o.clone()), ("y".into(), o)]);
+    }
     let mut p = Value::object_from(vec![("k".into(), 1.into())]);
-    for _ in 0..64 { p = Value::object_from(vec![("x".into(), p.clone()), ("y".into(), p)]); }
+    for _ in 0..64 {
+        p = Value::object_from(vec![("x".into(), p.clone()), ("y".into(), p)]);
+    }
     assert!(o == p);
     // a long string in many places is compared once per pair of copies
     let long = Value::from("x".repeat(1 << 20));
     let copy = Value::from("x".repeat(1 << 20));
     assert!(Value::array(vec![long.clone(); 100_000]) == Value::array(vec![copy.clone(); 100_000]));
-    assert!(Value::array(vec![long; 100_000]) != Value::array(vec![Value::from("y".repeat(1 << 20)); 100_000]));
+    assert!(
+        Value::array(vec![long; 100_000])
+            != Value::array(vec![Value::from("y".repeat(1 << 20)); 100_000])
+    );
     // NaN is still never equal, also to itself through a shared copy
     let nan = doubled(f64::NAN.into());
     assert!(nan != nan.clone());
@@ -324,7 +375,10 @@ fn a_named_key_on_an_array_keeps_its_items() {
     assert_eq!(d.data().to_json(false), r#"{"a":{"0":1,"1":2,"x":5}}"#);
     d.set("l", Value::array(vec![Value::array(vec![1.into()])]));
     d.set("l.0.k.m", 2);
-    assert_eq!(d.get("l").unwrap().to_json(false), r#"[{"0":1,"k":{"m":2}}]"#);
+    assert_eq!(
+        d.get("l").unwrap().to_json(false),
+        r#"[{"0":1,"k":{"m":2}}]"#
+    );
     // an index in range still sets in place, and the next index appends
     d.set("n", Value::array(vec![1.into(), 2.into()]));
     d.set("n.1", 9);
@@ -335,7 +389,13 @@ fn a_named_key_on_an_array_keeps_its_items() {
 #[test]
 fn merging_a_large_object_is_fast() {
     // merging searched the whole list for every key: 100000 keys took 36 s
-    let big = |from: usize| Value::object_from((from..from + 100_000).map(|i| (format!("k{i}"), Value::Int(i as i64))).collect());
+    let big = |from: usize| {
+        Value::object_from(
+            (from..from + 100_000)
+                .map(|i| (format!("k{i}"), Value::Int(i as i64)))
+                .collect(),
+        )
+    };
     let mut d = Data::new();
     d.merge(big(0));
     d.merge(big(50_000)); // half the keys exist (replaced in place), half are new (added at the end)
@@ -351,16 +411,24 @@ fn merging_a_large_object_is_fast() {
 fn remove_null_and_patch_nested_key_on_deep_and_shared_data() {
     // both were recursive: data nested 200000 levels deep overflowed the stack
     let mut deep = Value::array(vec![1.into(), Value::Null]);
-    for _ in 0..200_000 { deep = Value::array(vec![deep, Value::Null]); }
+    for _ in 0..200_000 {
+        deep = Value::array(vec![deep, Value::Null]);
+    }
     let mut d = Data::from_value(Value::object_from(vec![("a".into(), deep)]));
     d.remove_null();
     let mut v = d.get("a").unwrap();
     let mut levels = 0;
-    while let Value::Array(a) = v { assert_eq!(a.len(), 1); v = &a[0]; levels += 1; }
+    while let Value::Array(a) = v {
+        assert_eq!(a.len(), 1);
+        v = &a[0];
+        levels += 1;
+    }
     assert_eq!((levels, v), (200_001, &Value::Int(1)));
 
     let mut deep = Value::Int(7);
-    for _ in 0..200_000 { deep = Value::object_from(vec![("k".into(), deep)]); }
+    for _ in 0..200_000 {
+        deep = Value::object_from(vec![("k".into(), deep)]);
+    }
     let mut src = Data::from_value(Value::object_from(vec![("a".into(), deep)]));
     src.do_not_nest_key(Some(true));
     let flat = src.patch_nested_key();
@@ -371,11 +439,17 @@ fn remove_null_and_patch_nested_key_on_deep_and_shared_data() {
 
     // remove_null cleans a shared array once: [a, a] 64 times is 2^64 items but 65 arrays
     let mut shared = Value::array(vec![1.into(), Value::Null]);
-    for _ in 0..64 { shared = Value::array(vec![shared.clone(), shared, Value::Null]); }
+    for _ in 0..64 {
+        shared = Value::array(vec![shared.clone(), shared, Value::Null]);
+    }
     let mut d = Data::from_value(Value::object_from(vec![("s".into(), shared)]));
     d.remove_null();
     let mut v = d.get("s").unwrap();
-    for _ in 0..64 { let Value::Array(a) = v else { panic!() }; assert_eq!(a.len(), 2); v = &a[1]; }
+    for _ in 0..64 {
+        let Value::Array(a) = v else { panic!() };
+        assert_eq!(a.len(), 2);
+        v = &a[1];
+    }
     assert_eq!(v, &Value::array(vec![1.into()]));
 }
 
@@ -388,7 +462,10 @@ fn append_below_an_element() {
     d.set("a[$two][]", 3);
     d.set("a[$two][]", 4);
     d.set("a.b[]", 5);
-    assert_eq!(d.data().to_json(false), r#"{"two":2,"a":{"b":{"0":1,"1":2,"2":5},"2":{"0":3,"1":4}}}"#);
+    assert_eq!(
+        d.data().to_json(false),
+        r#"{"two":2,"a":{"b":{"0":1,"1":2,"2":5},"2":{"0":3,"1":4}}}"#
+    );
 }
 
 #[test]
@@ -398,7 +475,10 @@ fn a_key_after_an_append_is_kept() {
     d.set("a[][x]", 2);
     d.set("a[][]", 3);
     d.set("a[].y", 4);
-    assert_eq!(d.data().to_json(false), r#"{"a":{"0":{"x":1},"1":{"x":2},"2":{"0":3},"3":{"y":4}}}"#);
+    assert_eq!(
+        d.data().to_json(false),
+        r#"{"a":{"0":{"x":1},"1":{"x":2},"2":{"0":3},"3":{"y":4}}}"#
+    );
     d.set("b[c].d[e]", 5);
     assert_eq!(d.get("b.c.d.e"), Some(&Value::Int(5)));
 }
@@ -412,14 +492,23 @@ fn an_append_never_overwrites() {
     d.set("a[4]", "FOUR");
     d.set("a[]", "new");
     assert_eq!(d.index("a"), 7);
-    assert_eq!(d.data().to_json(false), r#"{"a":{"5":"five","4":"FOUR","6":"new"}}"#);
+    assert_eq!(
+        d.data().to_json(false),
+        r#"{"a":{"5":"five","4":"FOUR","6":"new"}}"#
+    );
     // no index is left above the largest int: nothing is stored
     let mut d = Data::new();
     d.set("a[9223372036854775807]", 1);
     assert_eq!(d.set("a[]", 2), None);
-    assert_eq!(d.data().to_json(false), r#"{"a":{"9223372036854775807":1}}"#);
+    assert_eq!(
+        d.data().to_json(false),
+        r#"{"a":{"9223372036854775807":1}}"#
+    );
     // on an array the items stay an array
-    let mut d = Data::from_value(Value::object_from(vec![("l".into(), Value::array(vec![1.into(), 2.into()]))]));
+    let mut d = Data::from_value(Value::object_from(vec![(
+        "l".into(),
+        Value::array(vec![1.into(), 2.into()]),
+    )]));
     d.set("l[]", 3);
     assert_eq!(d.get("l").unwrap().to_json(false), "[1,2,3]");
 }
@@ -441,9 +530,15 @@ fn an_unset_variable_as_key_is_the_empty_key() {
     d.set("a[$missing][y]", 1);
     d.set("b[$missing][]", 1);
     d.set("b[$missing][]", 2);
-    assert_eq!(d.data().to_json(false), r#"{"a":{"":{"y":1}},"b":{"":{"0":1,"1":2}}}"#);
+    assert_eq!(
+        d.data().to_json(false),
+        r#"{"a":{"":{"y":1}},"b":{"":{"0":1,"1":2}}}"#
+    );
     // the items of an array stay
-    let mut d = Data::from_value(Value::object_from(vec![("l".into(), Value::array(vec![1.into(), 2.into()]))]));
+    let mut d = Data::from_value(Value::object_from(vec![(
+        "l".into(),
+        Value::array(vec![1.into(), 2.into()]),
+    )]));
     d.set("l[$missing]", 3);
     assert_eq!(d.get("l").unwrap().to_json(false), r#"{"0":1,"1":2,"":3}"#);
     // a flat key is left as it was written
@@ -466,7 +561,10 @@ fn an_append_with_flat_keys_never_overwrites() {
     d.set("a[]", 5);
     d.set("a[b][]", 6);
     d.set("a[b][]", 7);
-    assert_eq!(d.data().to_json(false), r#"{"a.0":1,"a.1":2,"ab.7":0,"a.2.x":3,"a.2.y":4,"a.3":5,"a.b.0":6,"a.b.1":7}"#);
+    assert_eq!(
+        d.data().to_json(false),
+        r#"{"a.0":1,"a.1":2,"ab.7":0,"a.2.x":3,"a.2.y":4,"a.3":5,"a.b.0":6,"a.b.1":7}"#
+    );
     assert_eq!(d.index("a.b"), 2);
     assert_eq!(d.index("none"), 0);
     // the highest index counts, not the last

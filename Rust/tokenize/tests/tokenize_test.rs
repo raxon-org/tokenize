@@ -6,15 +6,18 @@ use raxon_tokenize::{compile, compile_file, parse_size, Value};
 use std::path::PathBuf;
 use std::process::Command;
 
-
 fn norm(v: &Value) -> Value {
     match v {
         Value::Array(a) => Value::array(a.iter().map(norm).collect()),
         Value::Object(o) => {
-            let is_arr = o.iter().any(|(k, v)| k == "type" && v.as_str() == Some("array"));
-            let mut items: Vec<(String, Value)> = o.iter()
+            let is_arr = o
+                .iter()
+                .any(|(k, v)| k == "type" && v.as_str() == Some("array"));
+            let mut items: Vec<(String, Value)> = o
+                .iter()
                 .filter(|(k, _)| k != "#comment" && !(is_arr && k == "string"))
-                .map(|(k, v)| (k.clone(), norm(v))).collect();
+                .map(|(k, v)| (k.clone(), norm(v)))
+                .collect();
             items.sort_by(|a, b| a.0.cmp(&b.0));
             Value::object_from(items)
         }
@@ -22,13 +25,17 @@ fn norm(v: &Value) -> Value {
     }
 }
 
-fn get<'a>(v: &'a Value, path: &[&str]) -> &'a Value { v.get_path(path).unwrap_or_else(|| panic!("missing {path:?}")) }
+fn get<'a>(v: &'a Value, path: &[&str]) -> &'a Value {
+    v.get_path(path)
+        .unwrap_or_else(|| panic!("missing {path:?}"))
+}
 
 #[test]
 fn example_rax_matches_example_json() {
     let root = env!("CARGO_MANIFEST_DIR");
     let got = compile_file(&format!("{root}/tests/Example.rax")).unwrap();
-    let want = json::parse(&std::fs::read_to_string(format!("{root}/tests/Example.json")).unwrap()).unwrap();
+    let want = json::parse(&std::fs::read_to_string(format!("{root}/tests/Example.json")).unwrap())
+        .unwrap();
     assert_eq!(norm(&got), norm(&want));
 }
 
@@ -43,27 +50,63 @@ fn json_output_roundtrips() {
 fn scalar_types() {
     let v = compile("{{$a = 'x'}}{{$b = \"y\"}}{{$c = 42}}{{$d = -7}}{{$e = 3.14}}{{$f = true}}{{$g = FALSE}}{{$h = null}}").unwrap();
     let arr = |i: usize, f: &str| -> Value {
-        let Value::Array(a) = get(&v, &["1"]) else { panic!() };
-        a[i].get_path(&["variable", "value", "array"]).unwrap().clone().entries()[0].1.get_path(&[f]).cloned().unwrap_or(Value::Null)
+        let Value::Array(a) = get(&v, &["1"]) else {
+            panic!()
+        };
+        a[i].get_path(&["variable", "value", "array"])
+            .unwrap()
+            .clone()
+            .entries()[0]
+            .1
+            .get_path(&[f])
+            .cloned()
+            .unwrap_or(Value::Null)
     };
     let ty = |i: usize| arr(i, "type").as_str().unwrap().to_string();
     assert_eq!(ty(0), "string");
     assert_eq!(arr(1, "execute").as_str(), Some("y"));
-    assert_eq!((ty(2), arr(2, "value")), ("int".to_string(), Value::Int(42)));
-    assert_eq!((ty(3), arr(3, "value")), ("int".to_string(), Value::Int(-7)));
-    assert_eq!((ty(4), arr(4, "value")), ("float".to_string(), Value::Float(3.14)));
-    assert_eq!((ty(5), arr(5, "value")), ("boolean".to_string(), Value::Bool(true)));
-    assert_eq!((ty(6), arr(6, "value")), ("boolean".to_string(), Value::Bool(false)));
+    assert_eq!(
+        (ty(2), arr(2, "value")),
+        ("int".to_string(), Value::Int(42))
+    );
+    assert_eq!(
+        (ty(3), arr(3, "value")),
+        ("int".to_string(), Value::Int(-7))
+    );
+    assert_eq!(
+        (ty(4), arr(4, "value")),
+        ("float".to_string(), Value::Float(3.14))
+    );
+    assert_eq!(
+        (ty(5), arr(5, "value")),
+        ("boolean".to_string(), Value::Bool(true))
+    );
+    assert_eq!(
+        (ty(6), arr(6, "value")),
+        ("boolean".to_string(), Value::Bool(false))
+    );
     assert_eq!(ty(7), "null");
 }
 
 #[test]
 fn i64_extremes_and_overflow() {
     let v = compile("{{$a = 9223372036854775807}}{{$b = 9223372036854775808}}").unwrap();
-    let Value::Array(a) = get(&v, &["1"]) else { panic!() };
-    let t = |i: usize| a[i].get_path(&["variable", "value", "array"]).unwrap().clone().entries()[0].1.clone();
+    let Value::Array(a) = get(&v, &["1"]) else {
+        panic!()
+    };
+    let t = |i: usize| {
+        a[i].get_path(&["variable", "value", "array"])
+            .unwrap()
+            .clone()
+            .entries()[0]
+            .1
+            .clone()
+    };
     assert_eq!(t(0).get_path(&["value"]), Some(&Value::Int(i64::MAX)));
-    assert_eq!(t(1).get_path(&["type"]).and_then(|x| x.as_str()), Some("float"));
+    assert_eq!(
+        t(1).get_path(&["type"]).and_then(|x| x.as_str()),
+        Some("float")
+    );
 }
 
 #[test]
@@ -71,34 +114,65 @@ fn nested_arrays_with_variables() {
     let v = compile("{{$x = [1, [true, $y], 'k' => 2.0]}}").unwrap();
     let arr = get(&v, &["1"]).clone();
     let Value::Array(a) = &arr else { panic!() };
-    let toks = a[0].get_path(&["variable", "value", "array"]).unwrap().clone();
+    let toks = a[0]
+        .get_path(&["variable", "value", "array"])
+        .unwrap()
+        .clone();
     let first = toks.entries()[0].1.clone();
     assert_eq!(first.get_path(&["type"]).unwrap().as_str(), Some("array"));
     let inner = first.get_path(&["array"]).unwrap().entries();
     // [ 1 , [..] , 'k' => 2.0 ] = 9 tokens
     assert_eq!(inner.len(), 9);
-    assert_eq!(inner[3].1.get_path(&["type"]).unwrap().as_str(), Some("array"));
+    assert_eq!(
+        inner[3].1.get_path(&["type"]).unwrap().as_str(),
+        Some("array")
+    );
 }
 
 #[test]
 fn function_with_many_args() {
     let v = compile("{{sum(1, 2.5, 'a,b', [1,2], max(3, 4))}}").unwrap();
-    let Value::Array(a) = get(&v, &["1"]) else { panic!() };
+    let Value::Array(a) = get(&v, &["1"]) else {
+        panic!()
+    };
     let args = a[0].get_path(&["method", "argument"]).unwrap().entries();
     assert_eq!(args.len(), 5);
-    assert_eq!(a[0].get_path(&["method", "name"]).unwrap().as_str(), Some("sum"));
-    assert_eq!(args[2].1.get_path(&["string"]).unwrap().as_str(), Some(" 'a,b'"));
+    assert_eq!(
+        a[0].get_path(&["method", "name"]).unwrap().as_str(),
+        Some("sum")
+    );
+    assert_eq!(
+        args[2].1.get_path(&["string"]).unwrap().as_str(),
+        Some(" 'a,b'")
+    );
 }
 
 #[test]
 fn variable_forms() {
     let v = compile("{{$a}}{{!$a}}{{$a++}}{{$a += 2}}{{(int)$a = '5'}}").unwrap();
-    let Value::Array(a) = get(&v, &["1"]) else { panic!() };
-    assert_eq!(a[0].get_path(&["variable", "is_assign"]), Some(&Value::Bool(false)));
-    assert_eq!(a[1].get_path(&["variable", "is_not"]), Some(&Value::Bool(true)));
-    assert_eq!(a[2].get_path(&["variable", "operator"]).unwrap().as_str(), Some("++"));
-    assert_eq!(a[3].get_path(&["variable", "operator"]).unwrap().as_str(), Some("+="));
-    assert_eq!(a[4].get_path(&["variable", "cast"]).unwrap().as_str(), Some("int"));
+    let Value::Array(a) = get(&v, &["1"]) else {
+        panic!()
+    };
+    assert_eq!(
+        a[0].get_path(&["variable", "is_assign"]),
+        Some(&Value::Bool(false))
+    );
+    assert_eq!(
+        a[1].get_path(&["variable", "is_not"]),
+        Some(&Value::Bool(true))
+    );
+    assert_eq!(
+        a[2].get_path(&["variable", "operator"]).unwrap().as_str(),
+        Some("++")
+    );
+    assert_eq!(
+        a[3].get_path(&["variable", "operator"]).unwrap().as_str(),
+        Some("+=")
+    );
+    assert_eq!(
+        a[4].get_path(&["variable", "cast"]).unwrap().as_str(),
+        Some("int")
+    );
 }
 
 #[test]
@@ -108,7 +182,10 @@ fn text_and_lines() {
     assert_eq!(get(&v, &["1", "0", "text"]).as_str(), Some("hello "));
     assert_eq!(get(&v, &["1", "1", "column", "start"]), &Value::Int(7));
     assert_eq!(get(&v, &["2", "0", "text"]).as_str(), Some("world\n"));
-    assert_eq!(get(&v, &["3", "0", "marker", "is_close"]), &Value::Bool(true));
+    assert_eq!(
+        get(&v, &["3", "0", "marker", "is_close"]),
+        &Value::Bool(true)
+    );
 }
 
 #[test]
@@ -125,25 +202,37 @@ fn tmp(name: &str, files: &[(&str, &str)]) -> PathBuf {
     let d = std::env::temp_dir().join(format!("raxon_tok_{}_{}", std::process::id(), name));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
-    for (f, c) in files { std::fs::write(d.join(f), c).unwrap(); }
+    for (f, c) in files {
+        std::fs::write(d.join(f), c).unwrap();
+    }
     d
 }
 
-fn compile_err(src: &str) -> String { compile(src).unwrap_err() }
+fn compile_err(src: &str) -> String {
+    compile(src).unwrap_err()
+}
 
 #[track_caller]
-fn has(got: String, want: &str) { assert!(got.contains(want), "expected '{want}' in error: {got}"); }
+fn has(got: String, want: &str) {
+    assert!(got.contains(want), "expected '{want}' in error: {got}");
+}
 
 const TOO_DEEP: &str = "expression nested deeper than 1024 levels";
 
 #[test]
 fn compile_file_missing() {
-    has(compile_file("/nonexistent/dir/none.rax").unwrap_err(), "/nonexistent/dir/none.rax");
+    has(
+        compile_file("/nonexistent/dir/none.rax").unwrap_err(),
+        "/nonexistent/dir/none.rax",
+    );
 }
 
 #[test]
 fn compile_unterminated_tag() {
-    has(compile_err("a\n  {{ $x"), "unterminated tag at line 2, column 3");
+    has(
+        compile_err("a\n  {{ $x"),
+        "unterminated tag at line 2, column 3",
+    );
     // a string that runs past the `}}`: the error names the string
     has(compile_err("{{ 'a }} b"), "unterminated string in the tag at line 1, column 1: the string at line 1, column 4 runs past the }}");
 }
@@ -185,7 +274,10 @@ fn nested_calls_and_arrays_are_capped_by_the_tokenizer() {
     let arrays = |n: usize| format!("{}1{}", "[".repeat(n), "]".repeat(n));
     has(compile_err(&format!("{{{{{}}}}}", calls(1100))), TOO_DEEP);
     has(compile_err(&format!("{{{{{}}}}}", arrays(1100))), TOO_DEEP);
-    has(compile_err(&format!("{{{{$a = {}}}}}", arrays(5000))), TOO_DEEP);
+    has(
+        compile_err(&format!("{{{{$a = {}}}}}", arrays(5000))),
+        TOO_DEEP,
+    );
     // and the counter is restored afterwards, so a following compile works
     assert!(compile(&format!("{{{{{}}}}}", calls(100))).is_ok());
     assert!(compile(&format!("{{{{{}}}}}", arrays(100))).is_ok());
@@ -193,17 +285,32 @@ fn nested_calls_and_arrays_are_capped_by_the_tokenizer() {
 
 // ------------------------------------------------------------ the command line
 
-struct Cli { code: Option<i32>, out: String, err: String }
+struct Cli {
+    code: Option<i32>,
+    out: String,
+    err: String,
+}
 
 fn cli(args: &[&str]) -> Cli {
-    let o = Command::new(env!("CARGO_BIN_EXE_tokenize")).args(args).output().unwrap();
-    Cli { code: o.status.code(), out: String::from_utf8_lossy(&o.stdout).into(), err: String::from_utf8_lossy(&o.stderr).into() }
+    let o = Command::new(env!("CARGO_BIN_EXE_tokenize"))
+        .args(args)
+        .output()
+        .unwrap();
+    Cli {
+        code: o.status.code(),
+        out: String::from_utf8_lossy(&o.stdout).into(),
+        err: String::from_utf8_lossy(&o.stderr).into(),
+    }
 }
 
 #[track_caller]
 fn fails(c: Cli, code: i32, want: &str) {
     assert_eq!(c.code, Some(code), "stderr: {}", c.err);
-    assert!(c.err.contains(want), "expected '{want}' on stderr: {}", c.err);
+    assert!(
+        c.err.contains(want),
+        "expected '{want}' on stderr: {}",
+        c.err
+    );
 }
 
 #[test]
@@ -214,14 +321,28 @@ fn cli_no_arguments_prints_usage() {
 
 #[test]
 fn cli_tokenize_compiles_to_json_on_stdout_or_into_a_file() {
-    let d = tmp("cli_tokenize", &[("t.rax", "hi {{$a = 1}}\n{{foo(2)}}"), ("bad.rax", "{{ $x"), ("empty.rax", "{{ }}")]);
+    let d = tmp(
+        "cli_tokenize",
+        &[
+            ("t.rax", "hi {{$a = 1}}\n{{foo(2)}}"),
+            ("bad.rax", "{{ $x"),
+            ("empty.rax", "{{ }}"),
+        ],
+    );
     let p = |f: &str| d.join(f).to_string_lossy().to_string();
     // stdout: the same json as the library
     let pretty = cli(&[&p("t.rax")]);
     assert_eq!(pretty.code, Some(0), "{}", pretty.err);
     // the -tokenize option is gone: the program is `tokenize` itself
-    fails(cli(&["-tokenize", &p("t.rax")]), 1, "unknown option '-tokenize'");
-    assert_eq!(pretty.out.trim_end(), compile("hi {{$a = 1}}\n{{foo(2)}}").unwrap().to_json(true));
+    fails(
+        cli(&["-tokenize", &p("t.rax")]),
+        1,
+        "unknown option '-tokenize'",
+    );
+    assert_eq!(
+        pretty.out.trim_end(),
+        compile("hi {{$a = 1}}\n{{foo(2)}}").unwrap().to_json(true)
+    );
     assert!(pretty.out.lines().count() > 20);
     let compact = cli(&[&p("t.rax"), "-compact"]);
     assert_eq!(compact.out.trim_end().lines().count(), 1);
@@ -233,12 +354,19 @@ fn cli_tokenize_compiles_to_json_on_stdout_or_into_a_file() {
     assert_eq!(std::fs::read_to_string(&out).unwrap() + "\n", compact.out);
     let c = cli(&[&p("t.rax"), out.to_str().unwrap()]);
     assert_eq!(c.out, "");
-    assert_eq!(std::fs::read_to_string(&out).unwrap(), pretty.out.trim_end());
+    assert_eq!(
+        std::fs::read_to_string(&out).unwrap(),
+        pretty.out.trim_end()
+    );
     // errors
     fails(cli(&[]), 2, "usage: tokenize");
     fails(cli(&["-compact"]), 2, "usage:");
     fails(cli(&[&p("nope.rax")]), 1, "nope.rax");
-    fails(cli(&[&p("bad.rax")]), 1, "unterminated tag at line 1, column 1");
+    fails(
+        cli(&[&p("bad.rax")]),
+        1,
+        "unterminated tag at line 1, column 1",
+    );
     fails(cli(&[&p("empty.rax")]), 1, "empty tag");
     fails(cli(&[&p("t.rax"), d.to_str().unwrap()]), 1, "error: ");
 }
@@ -257,47 +385,127 @@ fn cli_limit_memory_sets_the_stack_size() {
     }
     assert_eq!(cli(&[&p("a.rax"), "-limit.memory=64M"]).out, plain.out);
     // the size is really used: 1000 nested calls do not fit in 1 MB, and that is an error, not a crash
-    fails(cli(&["-limit.memory=1M", &p("deep.rax")]), 1, "nested too deeply for the 1 MB stack (raise it with -limit.memory=");
+    fails(
+        cli(&["-limit.memory=1M", &p("deep.rax")]),
+        1,
+        "nested too deeply for the 1 MB stack (raise it with -limit.memory=",
+    );
     let c = cli(&["-limit.memory=256M", &p("deep.rax"), "-compact"]);
     assert_eq!(c.code, Some(0), "{}", c.err);
 
-    for bad in ["-limit.memory", "-limit.memory="] { fails(cli(&[bad, &p("a.rax")]), 1, "-limit.memory needs a size"); }
-    for bad in ["abc", "M", "-1M", "1.5G", "10P", "6 4M"] { fails(cli(&[&format!("-limit.memory={bad}"), &p("a.rax")]), 1, "invalid memory size"); }
-    for bad in ["0", "1023K", "64"] { fails(cli(&[&format!("-limit.memory={bad}"), &p("a.rax")]), 1, "is too small (minimum 1M)"); }
-    for bad in ["99999999999G", "99999999T", "99999999999999999999999"] { fails(cli(&[&format!("-limit.memory={bad}"), &p("a.rax")]), 1, "is too large"); }
+    for bad in ["-limit.memory", "-limit.memory="] {
+        fails(cli(&[bad, &p("a.rax")]), 1, "-limit.memory needs a size");
+    }
+    for bad in ["abc", "M", "-1M", "1.5G", "10P", "6 4M"] {
+        fails(
+            cli(&[&format!("-limit.memory={bad}"), &p("a.rax")]),
+            1,
+            "invalid memory size",
+        );
+    }
+    for bad in ["0", "1023K", "64"] {
+        fails(
+            cli(&[&format!("-limit.memory={bad}"), &p("a.rax")]),
+            1,
+            "is too small (minimum 1M)",
+        );
+    }
+    for bad in ["99999999999G", "99999999T", "99999999999999999999999"] {
+        fails(
+            cli(&[&format!("-limit.memory={bad}"), &p("a.rax")]),
+            1,
+            "is too large",
+        );
+    }
     // whether 1 TB can be had depends on the system, so only the reading of it is checked
-    for size in ["1T", "1t", "1TB", "1024G"] { assert_eq!(parse_size(size), Ok(1 << 40), "{size}"); }
+    for size in ["1T", "1t", "1TB", "1024G"] {
+        assert_eq!(parse_size(size), Ok(1 << 40), "{size}");
+    }
     // a size the system cannot give is an error too
-    fails(cli(&["-limit.memory=4000000000G", &p("a.rax")]), 1, "cannot start the tokenizer thread");
-    fails(cli(&["-limit.memory=64M", "-limit.memory=32M", &p("a.rax")]), 1, "-limit.memory= was given twice");
-    fails(cli(&["-limit.memoryy=64M", &p("a.rax")]), 1, "unknown option");
+    fails(
+        cli(&["-limit.memory=4000000000G", &p("a.rax")]),
+        1,
+        "cannot start the tokenizer thread",
+    );
+    fails(
+        cli(&["-limit.memory=64M", "-limit.memory=32M", &p("a.rax")]),
+        1,
+        "-limit.memory= was given twice",
+    );
+    fails(
+        cli(&["-limit.memoryy=64M", &p("a.rax")]),
+        1,
+        "unknown option",
+    );
     fails(cli(&["-memory=64M", &p("a.rax")]), 1, "unknown option"); // the name before -limit.memory
-    fails(cli(&["--compact", &p("a.rax")]), 1, "unknown option '--compact'"); // the name before -compact
+    fails(
+        cli(&["--compact", &p("a.rax")]),
+        1,
+        "unknown option '--compact'",
+    ); // the name before -compact
 }
 
 #[test]
 fn cli_limit_nesting_sets_the_nesting_limit() {
     let calls = |n: usize| format!("{{{{{}1{}}}}}", "f(".repeat(n), ")".repeat(n));
     let arrays = |n: usize| format!("{{{{$a = {}1{}}}}}", "[".repeat(n), "]".repeat(n));
-    let d = tmp("cli_nesting", &[("a.rax", "a {{$x}}"), ("calls.rax", &calls(1500)), ("arrays.rax", &arrays(1500)), ("three.rax", "{{f(f(f(1)))}}")]);
+    let d = tmp(
+        "cli_nesting",
+        &[
+            ("a.rax", "a {{$x}}"),
+            ("calls.rax", &calls(1500)),
+            ("arrays.rax", &arrays(1500)),
+            ("three.rax", "{{f(f(f(1)))}}"),
+        ],
+    );
     let p = |f: &str| d.join(f).to_string_lossy().to_string();
     for f in ["calls.rax", "arrays.rax"] {
-        fails(cli(&[&p(f)]), 1, "nested deeper than 1024 levels (raise it with -limit.nesting=)");
+        fails(
+            cli(&[&p(f)]),
+            1,
+            "nested deeper than 1024 levels (raise it with -limit.nesting=)",
+        );
         let c = cli(&["-limit.nesting=2000", &p(f), "-compact"]);
         assert_eq!(c.code, Some(0), "{f}: {}", c.err);
         // allowed by the limit but not by the stack: still an error, not a crash
-        fails(cli(&[&p(f), "-limit.nesting=100000", "-limit.memory=1M"]), 1, "nested too deeply for the 1 MB stack");
+        fails(
+            cli(&[&p(f), "-limit.nesting=100000", "-limit.memory=1M"]),
+            1,
+            "nested too deeply for the 1 MB stack",
+        );
     }
     // lowering works too
-    fails(cli(&["-limit.nesting=2", &p("three.rax")]), 1, "nested deeper than 2 levels");
+    fails(
+        cli(&["-limit.nesting=2", &p("three.rax")]),
+        1,
+        "nested deeper than 2 levels",
+    );
     let plain = cli(&[&p("three.rax")]);
     assert_eq!(cli(&["-limit.nesting=10", &p("three.rax")]).out, plain.out);
 
-    for bad in ["-limit.nesting", "-limit.nesting="] { fails(cli(&[bad, &p("a.rax")]), 1, "-limit.nesting needs a number"); }
-    for bad in ["0", "-1", "100001", "1.5", "2K", "abc", "99999999999999999999999"] {
-        fails(cli(&[&format!("-limit.nesting={bad}"), &p("a.rax")]), 1, "needs a whole number from 1 to 100000");
+    for bad in ["-limit.nesting", "-limit.nesting="] {
+        fails(cli(&[bad, &p("a.rax")]), 1, "-limit.nesting needs a number");
     }
-    fails(cli(&["-limit.nesting=5", "-limit.nesting=6", &p("a.rax")]), 1, "-limit.nesting= was given twice");
+    for bad in [
+        "0",
+        "-1",
+        "100001",
+        "1.5",
+        "2K",
+        "abc",
+        "99999999999999999999999",
+    ] {
+        fails(
+            cli(&[&format!("-limit.nesting={bad}"), &p("a.rax")]),
+            1,
+            "needs a whole number from 1 to 100000",
+        );
+    }
+    fails(
+        cli(&["-limit.nesting=5", "-limit.nesting=6", &p("a.rax")]),
+        1,
+        "-limit.nesting= was given twice",
+    );
 }
 
 #[test]
@@ -305,40 +513,104 @@ fn cli_input_and_output_options() {
     let d = tmp("cli_io", &[("a.rax", "a {{$x}}"), ("b.rax", "b {{1 + 2}}")]);
     let p = |f: &str| d.join(f).to_string_lossy().to_string();
     let (j1, j2) = (p("a.json"), p("b.json"));
-    let c = cli(&[&format!("-input[]={}", p("a.rax")), &format!("-input[]={}", p("b.rax")), &format!("-output[]={j1}"), &format!("-output[]={j2}"), "-compact"]);
+    let c = cli(&[
+        &format!("-input[]={}", p("a.rax")),
+        &format!("-input[]={}", p("b.rax")),
+        &format!("-output[]={j1}"),
+        &format!("-output[]={j2}"),
+        "-compact",
+    ]);
     assert_eq!(c.code, Some(0), "{}", c.err);
-    assert_eq!(std::fs::read_to_string(&j1).unwrap() + "\n", cli(&[&p("a.rax"), "-compact"]).out);
-    assert_eq!(std::fs::read_to_string(&j2).unwrap() + "\n", cli(&[&p("b.rax"), "-compact"]).out);
-    fails(cli(&[&p("a.rax"), &p("a.rax")]), 1, "is also the input file");
-    fails(cli(&[&format!("-input[]={}", p("a.rax")), &format!("-input[]={}", p("b.rax")), &format!("-output={j1}")]), 1, "2 input file(s) but 1 output file(s)");
-    fails(cli(&[&p("a.rax"), "-compakt"]), 1, "unknown option '-compakt'");
-    fails(cli(&["-compile", &p("a.rax")]), 1, "unknown option '-compile'");
+    assert_eq!(
+        std::fs::read_to_string(&j1).unwrap() + "\n",
+        cli(&[&p("a.rax"), "-compact"]).out
+    );
+    assert_eq!(
+        std::fs::read_to_string(&j2).unwrap() + "\n",
+        cli(&[&p("b.rax"), "-compact"]).out
+    );
+    fails(
+        cli(&[&p("a.rax"), &p("a.rax")]),
+        1,
+        "is also the input file",
+    );
+    fails(
+        cli(&[
+            &format!("-input[]={}", p("a.rax")),
+            &format!("-input[]={}", p("b.rax")),
+            &format!("-output={j1}"),
+        ]),
+        1,
+        "2 input file(s) but 1 output file(s)",
+    );
+    fails(
+        cli(&[&p("a.rax"), "-compakt"]),
+        1,
+        "unknown option '-compakt'",
+    );
+    fails(
+        cli(&["-compile", &p("a.rax")]),
+        1,
+        "unknown option '-compile'",
+    );
 }
 
 // ------------------------------------------------------------ fixes (not in the original raxon_rax)
 
 /// The first node of line 1.
-fn first(src: &str) -> Value { compile(src).unwrap().get_path(&["1", "0"]).unwrap().clone() }
-fn ty_at(v: &Value, path: &[&str]) -> String { v.get_path(path).and_then(|x| x.as_str()).unwrap_or("").to_string() }
+fn first(src: &str) -> Value {
+    compile(src).unwrap().get_path(&["1", "0"]).unwrap().clone()
+}
+fn ty_at(v: &Value, path: &[&str]) -> String {
+    v.get_path(path)
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .to_string()
+}
 
 #[test]
 fn a_number_too_large_is_an_error_not_null() {
     has(compile_err("{{1e400}}"), "number too large: '1e400'");
     has(compile_err("{{$a = -1e400}}"), "number too large: '-1e400'");
-    has(compile_err(&format!("{{{{{}}}}}", "9".repeat(400))), "number too large");
+    has(
+        compile_err(&format!("{{{{{}}}}}", "9".repeat(400))),
+        "number too large",
+    );
     // the largest floats still work, and an int too big for 64 bits is still a float
-    assert_eq!(first("{{1e308}}").get_path(&["expression", "array", "0", "value"]), Some(&Value::Float(1e308)));
-    assert_eq!(first("{{99999999999999999999}}").get_path(&["expression", "array", "0", "value"]), Some(&Value::Float(1e20)));
+    assert_eq!(
+        first("{{1e308}}").get_path(&["expression", "array", "0", "value"]),
+        Some(&Value::Float(1e308))
+    );
+    assert_eq!(
+        first("{{99999999999999999999}}").get_path(&["expression", "array", "0", "value"]),
+        Some(&Value::Float(1e20))
+    );
 }
 
 #[test]
 fn a_byte_order_mark_is_not_text() {
     let v = compile("\u{feff}hi {{$a}}").unwrap();
-    assert_eq!(v.get_path(&["1", "0", "text"]).unwrap().as_str(), Some("hi "));
-    assert_eq!(v.get_path(&["1", "0", "column", "start"]), Some(&Value::Int(1)));
-    assert_eq!(v.get_path(&["1", "1", "column", "start"]), Some(&Value::Int(4)));
+    assert_eq!(
+        v.get_path(&["1", "0", "text"]).unwrap().as_str(),
+        Some("hi ")
+    );
+    assert_eq!(
+        v.get_path(&["1", "0", "column", "start"]),
+        Some(&Value::Int(1))
+    );
+    assert_eq!(
+        v.get_path(&["1", "1", "column", "start"]),
+        Some(&Value::Int(4))
+    );
     // only at the very start: elsewhere it is text like any other character
-    assert_eq!(compile("a\u{feff}").unwrap().get_path(&["1", "0", "text"]).unwrap().as_str(), Some("a\u{feff}"));
+    assert_eq!(
+        compile("a\u{feff}")
+            .unwrap()
+            .get_path(&["1", "0", "text"])
+            .unwrap()
+            .as_str(),
+        Some("a\u{feff}")
+    );
 }
 
 #[test]
@@ -350,27 +622,67 @@ fn a_dash_before_a_digit_is_a_subtraction_not_a_marker() {
     assert_eq!(ty_at(toks[1].1, &["value"]), "-");
     assert!(first("{{a-}}").get_path(&["expression"]).is_some());
     // a dash between words still makes one marker name
-    assert_eq!(ty_at(&first("{{my-block}}"), &["marker", "name"]), "my-block");
-    assert_eq!(first("{{/my-block}}").get_path(&["marker", "is_close"]), Some(&Value::Bool(true)));
+    assert_eq!(
+        ty_at(&first("{{my-block}}"), &["marker", "name"]),
+        "my-block"
+    );
+    assert_eq!(
+        first("{{/my-block}}").get_path(&["marker", "is_close"]),
+        Some(&Value::Bool(true))
+    );
 }
 
 #[test]
 fn an_empty_argument_is_an_error() {
-    has(compile_err("{{f(1,,2)}}"), "empty argument in f(...) (line 1, column 1)");
+    has(
+        compile_err("{{f(1,,2)}}"),
+        "empty argument in f(...) (line 1, column 1)",
+    );
     has(compile_err("{{f(,1)}}"), "empty argument in f(...)");
     has(compile_err("{{f(,)}}"), "empty argument in f(...)");
     has(compile_err("{{1 + g(1, ,2)}}"), "empty argument in g(...)");
     // no arguments, and one trailing comma (as in PHP), are fine
-    assert_eq!(first("{{f()}}").get_path(&["method", "argument"]).unwrap().entries().len(), 0);
-    assert_eq!(first("{{f( )}}").get_path(&["method", "argument"]).unwrap().entries().len(), 0);
-    assert_eq!(first("{{f(1, 2,)}}").get_path(&["method", "argument"]).unwrap().entries().len(), 2);
+    assert_eq!(
+        first("{{f()}}")
+            .get_path(&["method", "argument"])
+            .unwrap()
+            .entries()
+            .len(),
+        0
+    );
+    assert_eq!(
+        first("{{f( )}}")
+            .get_path(&["method", "argument"])
+            .unwrap()
+            .entries()
+            .len(),
+        0
+    );
+    assert_eq!(
+        first("{{f(1, 2,)}}")
+            .get_path(&["method", "argument"])
+            .unwrap()
+            .entries()
+            .len(),
+        2
+    );
     // commas inside strings and brackets are not argument separators
-    assert_eq!(first("{{f(',,', [1,,2])}}").get_path(&["method", "argument"]).unwrap().entries().len(), 2);
+    assert_eq!(
+        first("{{f(',,', [1,,2])}}")
+            .get_path(&["method", "argument"])
+            .unwrap()
+            .entries()
+            .len(),
+        2
+    );
 }
 
 #[test]
 fn an_assignment_without_a_value_is_an_error() {
-    has(compile_err("{{$a = }}"), "missing value after '=' (line 1, column 1)");
+    has(
+        compile_err("{{$a = }}"),
+        "missing value after '=' (line 1, column 1)",
+    );
     has(compile_err("{{$a .=}}"), "missing value after '.='");
     has(compile_err("{{$r[] = }}"), "missing value after '[]='");
     assert!(compile("{{$a++}}").is_ok());
@@ -379,20 +691,38 @@ fn an_assignment_without_a_value_is_an_error() {
 
 #[test]
 fn a_cast_must_be_a_type_name() {
-    has(compile_err("{{(1)$a}}"), "invalid cast '(1)': a cast is a type name");
+    has(
+        compile_err("{{(1)$a}}"),
+        "invalid cast '(1)': a cast is a type name",
+    );
     has(compile_err("{{!(1 + 2)$a = 3}}"), "invalid cast '(1 + 2)'");
     assert_eq!(ty_at(&first("{{(int)$a}}"), &["variable", "cast"]), "int");
-    assert_eq!(ty_at(&first("{{(int) $a = 1}}"), &["variable", "cast"]), "int");
+    assert_eq!(
+        ty_at(&first("{{(int) $a = 1}}"), &["variable", "cast"]),
+        "int"
+    );
     assert!(first("{{(1 + 2)}}").get_path(&["expression"]).is_some());
 }
 
 #[test]
 fn a_word_does_not_end_in_a_dot() {
-    let toks = first("{{a. 1}}").get_path(&["expression", "array"]).unwrap().clone();
+    let toks = first("{{a. 1}}")
+        .get_path(&["expression", "array"])
+        .unwrap()
+        .clone();
     assert_eq!(ty_at(&toks, &["0", "value"]), "a");
     assert_eq!(ty_at(&toks, &["1", "value"]), ".");
-    assert_eq!(ty_at(&first("{{x a.b.c}}"), &["expression", "array", "1", "value"]), "a.b.c");
-    assert_eq!(ty_at(&first("{{html.target.create(1)}}"), &["method", "name"]), "html.target.create");
+    assert_eq!(
+        ty_at(
+            &first("{{x a.b.c}}"),
+            &["expression", "array", "1", "value"]
+        ),
+        "a.b.c"
+    );
+    assert_eq!(
+        ty_at(&first("{{html.target.create(1)}}"), &["method", "name"]),
+        "html.target.create"
+    );
 }
 
 #[test]
@@ -404,23 +734,61 @@ fn windows_line_endings_are_not_counted_as_text() {
     assert_eq!(n.get_path(&["column", "1", "end"]), Some(&Value::Int(3)));
     // the same numbers as with a plain \n
     let unix = compile("ab\ncd").unwrap();
-    assert_eq!(unix.get_path(&["1", "0", "length"]), n.get_path(&["length"]));
-    assert_eq!(unix.get_path(&["1", "0", "column"]), n.get_path(&["column"]));
+    assert_eq!(
+        unix.get_path(&["1", "0", "length"]),
+        n.get_path(&["length"])
+    );
+    assert_eq!(
+        unix.get_path(&["1", "0", "column"]),
+        n.get_path(&["column"])
+    );
 }
 
 #[test]
 fn spaces_may_come_before_the_parenthesis_of_a_method() {
     assert_eq!(ty_at(&first("{{foo (1)}}"), &["method", "name"]), "foo");
-    assert_eq!(ty_at(&first("{{foreach ($list as $x)}}"), &["method", "name"]), "foreach");
-    assert_eq!(ty_at(&first("{{1 + foo (2)}}"), &["expression", "array", "2", "type"]), "method");
+    assert_eq!(
+        ty_at(&first("{{foreach ($list as $x)}}"), &["method", "name"]),
+        "foreach"
+    );
+    assert_eq!(
+        ty_at(
+            &first("{{1 + foo (2)}}"),
+            &["expression", "array", "2", "type"]
+        ),
+        "method"
+    );
     // not after a keyword: `as`, `and`, `true`, ... stay words before a parenthesized expression
-    assert_eq!(ty_at(&first("{{$x as ($y)}}"), &["expression", "array", "1", "value"]), "as");
-    assert_eq!(ty_at(&first("{{true (1)}}"), &["expression", "array", "0", "type"]), "boolean");
+    assert_eq!(
+        ty_at(
+            &first("{{$x as ($y)}}"),
+            &["expression", "array", "1", "value"]
+        ),
+        "as"
+    );
+    assert_eq!(
+        ty_at(
+            &first("{{true (1)}}"),
+            &["expression", "array", "0", "type"]
+        ),
+        "boolean"
+    );
     // without a space they are still calls, as before
-    assert_eq!(ty_at(&first("{{1 + and(2)}}"), &["expression", "array", "2", "type"]), "method");
+    assert_eq!(
+        ty_at(
+            &first("{{1 + and(2)}}"),
+            &["expression", "array", "2", "type"]
+        ),
+        "method"
+    );
 }
 
-fn num(src: &str) -> Value { first(src).get_path(&["expression", "array", "0", "execute"]).unwrap().clone() }
+fn num(src: &str) -> Value {
+    first(src)
+        .get_path(&["expression", "array", "0", "execute"])
+        .unwrap()
+        .clone()
+}
 
 #[test]
 fn a_method_name_is_a_whole_name() {
@@ -429,7 +797,10 @@ fn a_method_name_is_a_whole_name() {
     assert!(first("{{.(1)}}").get_path(&["expression"]).is_some());
     assert!(first("{{a.(1)}}").get_path(&["expression"]).is_some());
     assert_eq!(ty_at(&first("{{_f(1)}}"), &["method", "name"]), "_f");
-    assert_eq!(ty_at(&first("{{\\Ns\\f(1)}}"), &["method", "name"]), "\\Ns\\f");
+    assert_eq!(
+        ty_at(&first("{{\\Ns\\f(1)}}"), &["method", "name"]),
+        "\\Ns\\f"
+    );
 }
 
 #[test]
@@ -438,7 +809,10 @@ fn a_marker_name_does_not_end_in_a_dot_or_backslash() {
     assert!(first("{{a\\}}").get_path(&["marker"]).is_none());
     assert!(first("{{a..b}}").get_path(&["marker"]).is_none());
     assert_eq!(ty_at(&first("{{a.b}}"), &["marker", "name"]), "a.b");
-    assert_eq!(ty_at(&first("{{my-block.x}}"), &["marker", "name"]), "my-block.x");
+    assert_eq!(
+        ty_at(&first("{{my-block.x}}"), &["marker", "name"]),
+        "my-block.x"
+    );
 }
 
 #[test]
@@ -450,8 +824,13 @@ fn hex_octal_and_binary_integers() {
     assert_eq!(num("{{-0x10}}"), Value::Int(-16));
     assert_eq!(num("{{0xFF_FF}}"), Value::Int(65535));
     assert_eq!(num("{{0x7FFFFFFFFFFFFFFF}}"), Value::Int(i64::MAX));
-    assert_eq!(num("{{0xFFFFFFFFFFFFFFFF}}"), Value::Float(18446744073709551615.0)); // past int64: a float, as in PHP
-    for bad in ["{{0x}}", "{{0b12}}", "{{0x1G}}", "{{0o8}}"] { has(compile_err(bad), "bad number"); }
+    assert_eq!(
+        num("{{0xFFFFFFFFFFFFFFFF}}"),
+        Value::Float(18446744073709551615.0)
+    ); // past int64: a float, as in PHP
+    for bad in ["{{0x}}", "{{0b12}}", "{{0x1G}}", "{{0o8}}"] {
+        has(compile_err(bad), "bad number");
+    }
 }
 
 #[test]
@@ -459,7 +838,9 @@ fn an_underscore_only_stands_between_digits() {
     assert_eq!(num("{{1_000}}"), Value::Int(1000));
     assert_eq!(num("{{1.000_5}}"), Value::Float(1.0005));
     assert_eq!(num("{{1_0.5e1_0}}"), Value::Float(10.5e10));
-    for bad in ["{{1_}}", "{{1__0}}", "{{1_.5}}", "{{1._5}}"] { has(compile_err(bad), "bad number"); }
+    for bad in ["{{1_}}", "{{1__0}}", "{{1_.5}}", "{{1._5}}"] {
+        has(compile_err(bad), "bad number");
+    }
 }
 
 #[test]
@@ -467,7 +848,10 @@ fn a_negative_number_may_start_with_a_dot() {
     assert_eq!(num("{{-.5}}"), Value::Float(-0.5));
     assert_eq!(num("{{.5}}"), Value::Float(0.5));
     // after a value the `-` is still a subtraction
-    let toks = first("{{$a -.5}}").get_path(&["expression", "array"]).unwrap().clone();
+    let toks = first("{{$a -.5}}")
+        .get_path(&["expression", "array"])
+        .unwrap()
+        .clone();
     assert_eq!(ty_at(&toks, &["1", "value"]), "-");
 }
 
@@ -480,11 +864,17 @@ fn cli_writes_nothing_when_a_later_input_fails() {
     std::fs::write(&bad, "{{").unwrap();
     let (out1, out2) = (dir.join("good.json"), dir.join("bad.json"));
     let status = Command::new(env!("CARGO_BIN_EXE_tokenize"))
-        .arg(format!("-input[]={}", good.display())).arg(format!("-input[]={}", bad.display()))
-        .arg(format!("-output[]={}", out1.display())).arg(format!("-output[]={}", out2.display()))
-        .status().unwrap();
+        .arg(format!("-input[]={}", good.display()))
+        .arg(format!("-input[]={}", bad.display()))
+        .arg(format!("-output[]={}", out1.display()))
+        .arg(format!("-output[]={}", out2.display()))
+        .status()
+        .unwrap();
     assert!(!status.success());
-    assert!(!out1.exists(), "the first output must not be written when the second input fails");
+    assert!(
+        !out1.exists(),
+        "the first output must not be written when the second input fails"
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -495,24 +885,38 @@ fn a_leading_zero_makes_an_int_octal() {
     assert_eq!(num("{{0_17}}"), Value::Int(15));
     assert_eq!(num("{{00}}"), Value::Int(0));
     assert_eq!(num("{{0}}"), Value::Int(0));
-    assert_eq!(num("{{07777777777777777777777}}"), Value::Float(73786976294838206463.0)); // past int64: a float
-    // a float stays decimal, as in PHP
+    assert_eq!(
+        num("{{07777777777777777777777}}"),
+        Value::Float(73786976294838206463.0)
+    ); // past int64: a float
+       // a float stays decimal, as in PHP
     assert_eq!(num("{{0755.5}}"), Value::Float(755.5));
     assert_eq!(num("{{09e1}}"), Value::Float(90.0));
     assert_eq!(num("{{0.5}}"), Value::Float(0.5));
-    has(compile_err("{{089}}"), "bad number '089': a leading 0 makes it octal (digits 0 to 7); write 89");
+    has(
+        compile_err("{{089}}"),
+        "bad number '089': a leading 0 makes it octal (digits 0 to 7); write 89",
+    );
 }
 
 #[test]
 fn an_assignment_to_an_element_has_an_index() {
-    let var = |src: &str| first(src).get_path(&["variable"]).unwrap_or_else(|| panic!("{src} is not a variable")).clone();
+    let var = |src: &str| {
+        first(src)
+            .get_path(&["variable"])
+            .unwrap_or_else(|| panic!("{src} is not a variable"))
+            .clone()
+    };
     let v = var("{{$data[$two] = 3}}");
     assert_eq!(v.get_path(&["is_assign"]), Some(&Value::Bool(true)));
     assert_eq!(ty_at(&v, &["operator"]), "=");
     assert_eq!(ty_at(&v, &["name"]), "data");
     assert_eq!(ty_at(&v, &["index", "0", "string"]), "$two");
     assert_eq!(ty_at(&v, &["index", "0", "array", "0", "name"]), "two");
-    assert_eq!(v.get_path(&["value", "array", "0", "value"]), Some(&Value::Int(3)));
+    assert_eq!(
+        v.get_path(&["value", "array", "0", "value"]),
+        Some(&Value::Int(3))
+    );
     // several indexes, brackets and `=` inside an index, spaces
     let v = var("{{$data['a]'] [ $b[0] == 1 ] .= 'x'}}");
     assert_eq!(ty_at(&v, &["operator"]), ".=");
@@ -526,7 +930,12 @@ fn an_assignment_to_an_element_has_an_index() {
     assert_eq!(ty_at(&var("{{$data[0]++}}"), &["operator"]), "++");
     assert_eq!(ty_at(&var("{{(int) $data[0] = '7'}}"), &["cast"]), "int");
     // not an assignment to an element
-    for src in ["{{$data[0]}}", "{{$data[0] == 1}}", "{{$data[$a = 1]}}", "{{$data[0] + 1}}"] {
+    for src in [
+        "{{$data[0]}}",
+        "{{$data[0] == 1}}",
+        "{{$data[$a = 1]}}",
+        "{{$data[0] + 1}}",
+    ] {
         assert!(first(src).get_path(&["expression"]).is_some(), "{src}");
     }
     for src in ["{{$data}}", "{{$data = 1}}", "{{$data[] = 1}}"] {
@@ -537,39 +946,123 @@ fn an_assignment_to_an_element_has_an_index() {
 
 /// The modifiers in the tokens of `v`, as `name(argument,argument)`.
 fn mods(v: &Value) -> Vec<String> {
-    v.entries().iter().filter(|(_, t)| ty_at(t, &["type"]) == "modifier").map(|(_, t)| {
-        let args = t.get_path(&["modifier", "argument"]).unwrap().entries().iter().map(|(_, a)| ty_at(a, &["string"])).collect::<Vec<_>>();
-        format!("{}({})", ty_at(t, &["modifier", "name"]), args.join(","))
-    }).collect()
+    v.entries()
+        .iter()
+        .filter(|(_, t)| ty_at(t, &["type"]) == "modifier")
+        .map(|(_, t)| {
+            let args = t
+                .get_path(&["modifier", "argument"])
+                .unwrap()
+                .entries()
+                .iter()
+                .map(|(_, a)| ty_at(a, &["string"]))
+                .collect::<Vec<_>>();
+            format!("{}({})", ty_at(t, &["modifier", "name"]), args.join(","))
+        })
+        .collect()
 }
 fn expr_mods(src: &str) -> Vec<String> {
-    mods(first(src).get_path(&["expression", "array"]).unwrap_or_else(|| panic!("{src} is not an expression")))
+    mods(
+        first(src)
+            .get_path(&["expression", "array"])
+            .unwrap_or_else(|| panic!("{src} is not an expression")),
+    )
 }
 
 #[test]
 fn modifiers_are_tokens_with_arguments() {
     let src = "{{$string|>string.to.upper|>string.to.lower|>string.concat:'23'}}";
-    assert_eq!(expr_mods(src), ["string.to.upper()", "string.to.lower()", "string.concat('23')"]);
-    let toks = first(src).get_path(&["expression", "array"]).unwrap().clone();
+    assert_eq!(
+        expr_mods(src),
+        [
+            "string.to.upper()",
+            "string.to.lower()",
+            "string.concat('23')"
+        ]
+    );
+    let toks = first(src)
+        .get_path(&["expression", "array"])
+        .unwrap()
+        .clone();
     assert_eq!(toks.entries().len(), 4);
     assert_eq!(ty_at(&toks, &["0", "name"]), "string");
     assert_eq!(ty_at(&toks, &["3", "string"]), "|>string.concat:'23'");
-    assert_eq!(ty_at(&toks, &["3", "modifier", "argument", "0", "array", "0", "execute"]), "23");
-    assert_eq!(expr_mods("{{$a |> f : 1 : 'b:c|>d' |> g}}"), ["f(1,'b:c|>d')", "g()"]);
+    assert_eq!(
+        ty_at(
+            &toks,
+            &["3", "modifier", "argument", "0", "array", "0", "execute"]
+        ),
+        "23"
+    );
+    assert_eq!(
+        expr_mods("{{$a |> f : 1 : 'b:c|>d' |> g}}"),
+        ["f(1,'b:c|>d')", "g()"]
+    );
     assert_eq!(expr_mods("{{'a|>b'}}").len(), 0);
-    for src in ["{{f(1)|>g:2}}", "{{$a[0]|>g:2}}", "{{(1 + 2)|>g:2}}", "{{'x'|>g:2}}", "{{$a++|>g:2}}"] {
+    for src in [
+        "{{f(1)|>g:2}}",
+        "{{$a[0]|>g:2}}",
+        "{{(1 + 2)|>g:2}}",
+        "{{'x'|>g:2}}",
+        "{{$a++|>g:2}}",
+    ] {
         assert_eq!(expr_mods(src), ["g(2)"], "{src}");
     }
-    assert_eq!(mods(first("{{$a = $b|>f:1}}").get_path(&["variable", "value", "array"]).unwrap()), ["f(1)"]);
-    assert_eq!(mods(first("{{f($b|>g:1, 2)}}").get_path(&["method", "argument", "0", "array"]).unwrap()), ["g(1)"]);
-    assert_eq!(mods(first("{{[$b|>g:1, 2]}}").get_path(&["expression", "array", "0", "array"]).unwrap()), ["g(1)"]);
+    assert_eq!(
+        mods(
+            first("{{$a = $b|>f:1}}")
+                .get_path(&["variable", "value", "array"])
+                .unwrap()
+        ),
+        ["f(1)"]
+    );
+    assert_eq!(
+        mods(
+            first("{{f($b|>g:1, 2)}}")
+                .get_path(&["method", "argument", "0", "array"])
+                .unwrap()
+        ),
+        ["g(1)"]
+    );
+    assert_eq!(
+        mods(
+            first("{{[$b|>g:1, 2]}}")
+                .get_path(&["expression", "array", "0", "array"])
+                .unwrap()
+        ),
+        ["g(1)"]
+    );
 }
 
 #[test]
 fn a_modifier_argument_is_one_value() {
-    for arg in ["1", "-2.5e-3", "0x1F", "$a.b", "$a[0]['k']", "g(1, 'x')", "[1, 2]", "(1 + 2)", "!$a", "(int) $a", "$a->b(1)->c", "A::b", "true", "word", "\"q\""] {
-        assert_eq!(expr_mods(&format!("{{{{$x|>f:{arg}:2|>g}}}}")), [format!("f({arg},2)"), "g()".into()], "{arg}");
-        assert_eq!(expr_mods(&format!("{{{{$x|>f:{arg} . 'z'}}}}")), [format!("f({arg})")], "{arg}");
+    for arg in [
+        "1",
+        "-2.5e-3",
+        "0x1F",
+        "$a.b",
+        "$a[0]['k']",
+        "g(1, 'x')",
+        "[1, 2]",
+        "(1 + 2)",
+        "!$a",
+        "(int) $a",
+        "$a->b(1)->c",
+        "A::b",
+        "true",
+        "word",
+        "\"q\"",
+    ] {
+        assert_eq!(
+            expr_mods(&format!("{{{{$x|>f:{arg}:2|>g}}}}")),
+            [format!("f({arg},2)"), "g()".into()],
+            "{arg}"
+        );
+        assert_eq!(
+            expr_mods(&format!("{{{{$x|>f:{arg} . 'z'}}}}")),
+            [format!("f({arg})")],
+            "{arg}"
+        );
     }
     assert_eq!(expr_mods("{{$a|>f:1+2}}"), ["f(1)"]);
     // the `:` of a ternary
@@ -581,8 +1074,20 @@ fn a_modifier_argument_is_one_value() {
     assert_eq!(expr_mods("{{$x ? ($y ? 1 : 2)|>f : 3}}"), ["f()"]);
     assert_eq!(expr_mods("{{($x ? $a|>f : 2)|>g : 3}}"), ["f()", "g(3)"]);
     // a cast belongs to the value after it, whatever that is; other words in parentheses are a value
-    for arg in ["(int)'5'", "(int) g(1)", "(int)(1 + 2)", "(float) -5", "(object)[1]", "(string) 5", "(bool)(int) $a"] {
-        assert_eq!(expr_mods(&format!("{{{{$x|>f:{arg}:2}}}}")), [format!("f({arg},2)")], "{arg}");
+    for arg in [
+        "(int)'5'",
+        "(int) g(1)",
+        "(int)(1 + 2)",
+        "(float) -5",
+        "(object)[1]",
+        "(string) 5",
+        "(bool)(int) $a",
+    ] {
+        assert_eq!(
+            expr_mods(&format!("{{{{$x|>f:{arg}:2}}}}")),
+            [format!("f({arg},2)")],
+            "{arg}"
+        );
     }
     assert_eq!(expr_mods("{{$a|>f:(x) - 1}}"), ["f((x))"]);
     assert_eq!(expr_mods("{{$a|>f:(int) as $y}}"), ["f((int))"]);
@@ -595,13 +1100,32 @@ fn a_broken_modifier_is_an_error() {
     has(compile_err("{{|>f}}"), "missing value before '|>'");
     has(compile_err("{{1 + |>f}}"), "missing value before '|>'");
     has(compile_err("{{$a|>}}"), "missing modifier name after '|>'");
-    has(compile_err("{{$a|>'x'}}"), "missing modifier name after '|>'");
-    has(compile_err("{{$a|>f:}}"), "missing argument after ':' in |>f");
-    has(compile_err("{{$a|>f::1}}"), "missing argument after ':' in |>f");
-    has(compile_err("{{$a|>f(1)}}"), "takes its arguments after a ':'");
+    has(
+        compile_err("{{$a|>'x'}}"),
+        "missing modifier name after '|>'",
+    );
+    has(
+        compile_err("{{$a|>f:}}"),
+        "missing argument after ':' in |>f",
+    );
+    has(
+        compile_err("{{$a|>f::1}}"),
+        "missing argument after ':' in |>f",
+    );
+    has(
+        compile_err("{{$a|>f(1)}}"),
+        "takes its arguments after a ':'",
+    );
     has(compile_err("{{$a|>f:$}}"), "empty variable name");
     has(compile_err("{{$a|>f:1_}}"), "bad number");
     has(compile_err("{{$a|>f:[1}}"), "unclosed '['");
     // `|` and `||` are still symbols
-    assert_eq!(first("{{$a | $b || $c}}").get_path(&["expression", "array"]).unwrap().entries().len(), 5);
+    assert_eq!(
+        first("{{$a | $b || $c}}")
+            .get_path(&["expression", "array"])
+            .unwrap()
+            .entries()
+            .len(),
+        5
+    );
 }

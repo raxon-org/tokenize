@@ -24,11 +24,11 @@ Objects keep their keys in the order they were added. That's why the JSON keys a
 | `Value::array(items)` | 23 | An array from a `Vec<Value>`. |
 | `Value::object_from(pairs)` | 28 | An object from `(String, Value)` pairs, in order. |
 | `as_str()` | 32 | `Some(&str)` for a string, otherwise `None`. |
-| `as_i64()` | 36 | `Some(i64)` for an int. |
-| `as_bool()` | 40 | `Some(bool)` for a boolean. |
-| `entries()` | 45 | Key/value pairs of an object, or index/value pairs of an array. |
-| `get_path(&["1", "0", "tag"])` | 53 | Walks into objects (by key) and arrays (by index). `None` if the path isn't there. |
-| `to_json(pretty: bool) -> String` | 68 | Writes JSON. `true`: 4-space indentation and `": "`. `false`: one line, no spaces. |
+| `as_i64()` | 40 | `Some(i64)` for an int. |
+| `as_bool()` | 48 | `Some(bool)` for a boolean. |
+| `entries()` | 57 | Key/value pairs of an object, or index/value pairs of an array. |
+| `get_path(&["1", "0", "tag"])` | 69 | Walks into objects (by key) and arrays (by index). `None` if the path isn't there. |
+| `to_json(pretty: bool) -> String` | 84 | Writes JSON. `true`: 4-space indentation and `": "`. `false`: one line, no spaces. |
 
 ## The JSON writer
 

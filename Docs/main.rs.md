@@ -145,17 +145,17 @@ Tokenizer errors (also exit code 1), such as `unterminated tag at line 2, column
 | Function | Line | What it does |
 |---|---|---|
 | `die(msg)` | 6 | Prints `error: <msg>` on stderr and exits with code 1. |
-| `emit(text)` | 10 | Writes to stdout; exits with 141 on a broken pipe. |
-| `USAGE` | 20 | The usage text. |
-| `MAX_FILES` | 26 | 4096: the most values `-input` and `-output` can take. |
-| `MAX_NESTING` | 28 | 100000: the highest number `-limit.nesting=` accepts. |
-| `struct Files` | 31 | Collects the values of one option (`-input` or `-output`) and remembers which form was used. |
-| `Files::take(arg)` | 42 | Takes the argument if it is `-name=…` or `-name[]=…`. |
-| `Files::add(value, is_array)` | 56 | Adds one file; enforces "once" for `=` and "no mixing". |
-| `Files::check_max()` | 37 | Errors when more than 4096 files were given. |
-| `assign(...)` | 71 | Puts the plain arguments into input, then output. |
-| `full_path(p)` | 80 | The absolute path, also for a file that doesn't exist yet. Used to compare paths. |
-| `check_overwrites(...)` | 92 | Output must not be an input; no output twice. |
-| `check_counts(...)` | 108 | No outputs, or exactly one per input. |
-| `tokenize(args)` | 116 | The whole command: read options, check, compile each input, write. |
-| `main()` | 164 | Reads the arguments (as UTF-8) and calls `tokenize`. |
+| `emit(text)` | 13 | Writes to stdout; exits with 141 on a broken pipe. |
+| `USAGE` | 23 | The usage text. |
+| `MAX_FILES` | 29 | 4096: the most values `-input` and `-output` can take. |
+| `MAX_NESTING` | 31 | 100000: the highest number `-limit.nesting=` accepts. |
+| `struct Files` | 34 | Collects the values of one option (`-input` or `-output`) and remembers which form was used. |
+| `Files::take(arg)` | 59 | Takes the argument if it is `-name=…` or `-name[]=…`. |
+| `Files::add(value, is_array)` | 82 | Adds one file; enforces "once" for `=` and "no mixing". |
+| `Files::check_max()` | 52 | Errors when more than 4096 files were given. |
+| `assign(...)` | 105 | Puts the plain arguments into input, then output. |
+| `full_path(p)` | 124 | The absolute path, also for a file that doesn't exist yet. Used to compare paths. |
+| `check_overwrites(...)` | 141 | Output must not be an input; no output twice. |
+| `check_counts(...)` | 170 | No outputs, or exactly one per input. |
+| `tokenize(args)` | 182 | The whole command: read options, check, compile each input, write. |
+| `main()` | 251 | Reads the arguments (as UTF-8) and calls `tokenize`. |

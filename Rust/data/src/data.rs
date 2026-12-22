@@ -1,8 +1,8 @@
 use crate::value::Value;
 use std::fs;
 use std::io;
-use std::sync::Arc;
 use std::path::Path;
+use std::sync::Arc;
 
 fn segs(attribute: &str) -> Vec<&str> {
     attribute.split('.').filter(|s| !s.is_empty()).collect()
@@ -29,7 +29,12 @@ pub struct Data {
 
 impl Default for Data {
     fn default() -> Self {
-        Data { data: Value::object(), do_not_nest_key: false, copy: None, is_debug: false }
+        Data {
+            data: Value::object(),
+            do_not_nest_key: false,
+            copy: None,
+            is_debug: false,
+        }
     }
 }
 
@@ -54,7 +59,12 @@ impl Data {
     /// `name=value` or a positional `offset`, `None` when absent.
     pub fn parameter(args: &[&str], parameter: &str, offset: i64) -> Option<Value> {
         let parameter = if parameter.contains('\\') {
-            parameter.replace('\\', "/").rsplit('/').next().unwrap_or("").to_string()
+            parameter
+                .replace('\\', "/")
+                .rsplit('/')
+                .next()
+                .unwrap_or("")
+                .to_string()
         } else {
             parameter.to_string()
         };
@@ -147,7 +157,9 @@ impl Data {
     /// Objects are merged key by key; anything else replaces the data.
     pub fn merge(&mut self, mut value: Value) {
         // into nothing (the usual first merge of a data file): take the source as it is
-        if matches!(&self.data, Value::Object(t) if t.is_empty()) && matches!(value, Value::Object(_)) {
+        if matches!(&self.data, Value::Object(t) if t.is_empty())
+            && matches!(value, Value::Object(_))
+        {
             self.data = value;
             return;
         }
@@ -155,12 +167,18 @@ impl Data {
             (Value::Object(target), Value::Object(source)) => {
                 let target = Arc::make_mut(target);
                 // find keys through an index: searching the list for every key made a 100000-key file take 36 s
-                let mut pos: std::collections::HashMap<String, usize> =
-                    target.iter().enumerate().map(|(i, (k, _))| (k.clone(), i)).collect();
+                let mut pos: std::collections::HashMap<String, usize> = target
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (k, _))| (k.clone(), i))
+                    .collect();
                 for (k, v) in Arc::unwrap_or_clone(std::mem::take(source)) {
                     match pos.get(&k) {
                         Some(&i) => target[i].1 = v,
-                        None => { pos.insert(k.clone(), target.len()); target.push((k, v)); }
+                        None => {
+                            pos.insert(k.clone(), target.len());
+                            target.push((k, v));
+                        }
                     }
                 }
             }
@@ -191,28 +209,52 @@ impl Data {
     /// empty) is the key `""`, as in PHP; leaving it out would replace all of `a[b]`. `None` when there is no free index
     /// left (the highest key is the largest int; PHP refuses to append there as well).
     fn bracket_path(&self, attribute: &str) -> Option<Vec<String>> {
-        let dotted = |text: &str| segs(text).into_iter().map(str::to_string).collect::<Vec<_>>();
-        let Some((base, mut rest)) = attribute.split_once('[') else { return Some(dotted(attribute)) };
+        let dotted = |text: &str| {
+            segs(text)
+                .into_iter()
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        };
+        let Some((base, mut rest)) = attribute.split_once('[') else {
+            return Some(dotted(attribute));
+        };
         let mut path = dotted(base);
         loop {
             // the key ends at the `]` that closes it; without one it is the rest of the text
             let mut depth = 1;
-            let close = rest.char_indices().find(|(_, c)| {
-                match c { '[' => depth += 1, ']' => depth -= 1, _ => {} }
-                depth == 0
-            }).map(|(i, _)| i);
-            let (key, after) = match close { Some(i) => (&rest[..i], &rest[i + 1..]), None => (rest, "") };
+            let close = rest
+                .char_indices()
+                .find(|(_, c)| {
+                    match c {
+                        '[' => depth += 1,
+                        ']' => depth -= 1,
+                        _ => {}
+                    }
+                    depth == 0
+                })
+                .map(|(i, _)| i);
+            let (key, after) = match close {
+                Some(i) => (&rest[..i], &rest[i + 1..]),
+                None => (rest, ""),
+            };
             let part = match key.strip_prefix('$') {
                 Some(var) => value_to_key(self.get(var)),
-                None if key.is_empty() && close.is_some() => {
-                    self.next_index(&path.iter().map(String::as_str).collect::<Vec<_>>())?.to_string()
-                }
+                None if key.is_empty() && close.is_some() => self
+                    .next_index(&path.iter().map(String::as_str).collect::<Vec<_>>())?
+                    .to_string(),
                 None => key.to_string(),
             };
             let keys = dotted(&part);
-            if keys.is_empty() { path.push(part); } else { path.extend(keys); }
+            if keys.is_empty() {
+                path.push(part);
+            } else {
+                path.extend(keys);
+            }
             // text between two brackets is part of the path: `a[b].c[d]`
-            let Some((between, next)) = after.split_once('[') else { path.extend(dotted(after)); return Some(path) };
+            let Some((between, next)) = after.split_once('[') else {
+                path.extend(dotted(after));
+                return Some(path);
+            };
             path.extend(dotted(between));
             rest = next;
         }
@@ -225,7 +267,11 @@ impl Data {
         let value = value.into();
         let keys = self.bracket_path(attribute)?;
         if self.do_not_nest_key {
-            let attribute = if attribute.contains('[') { keys.join(".") } else { attribute.to_string() };
+            let attribute = if attribute.contains('[') {
+                keys.join(".")
+            } else {
+                attribute.to_string()
+            };
             if let Value::Object(o) = &mut self.data {
                 let o = Arc::make_mut(o);
                 match o.iter_mut().find(|(k, _)| *k == attribute) {
@@ -239,7 +285,9 @@ impl Data {
         // an object key is re-inserted at the end, like PHP; an array element is replaced in place: PHP's unset()
         // keeps the other elements where they are, while removing it here would shift them and lose one
         if let Some((_, parent)) = path.split_last() {
-            if matches!(self.data.get_path(parent), Some(Value::Object(_))) { self.data.delete_path(&path); }
+            if matches!(self.data.get_path(parent), Some(Value::Object(_))) {
+                self.data.delete_path(&path);
+            }
         }
         self.data.set_path(&path, value);
         self.data.get_path(&path).cloned()
@@ -263,7 +311,9 @@ impl Data {
         if attribute.is_empty() {
             return found;
         }
-        let Some(Value::Array(items)) = self.get(attribute) else { return found };
+        let Some(Value::Array(items)) = self.get(attribute) else {
+            return found;
+        };
         for item in items.iter() {
             let select = Data::from_value(item.clone());
             for (key, expected) in criteria {
@@ -309,21 +359,30 @@ impl Data {
 
     /// `None` when the largest int is already a key.
     fn next_index(&self, path: &[&str]) -> Option<i64> {
-        let mut keys: Vec<String> = self.data.get_path(path).map(|v| v.entries().into_iter().map(|(k, _)| k).collect()).unwrap_or_default();
+        let mut keys: Vec<String> = self
+            .data
+            .get_path(path)
+            .map(|v| v.entries().into_iter().map(|(k, _)| k).collect())
+            .unwrap_or_default();
         if self.do_not_nest_key {
             // the items of `a` are flat keys here: `a.0`, `a.1.x` (one item, however many keys it has)
             let prefix = path.iter().map(|p| format!("{p}.")).collect::<String>();
             if let (Value::Object(o), false) = (&self.data, path.is_empty()) {
                 let mut seen = std::collections::HashSet::new();
-                keys.extend(o.iter().filter_map(|(k, _)| k.strip_prefix(&prefix))
-                    .map(|rest| rest.split('.').next().unwrap_or(rest))
-                    .filter(|k| seen.insert(*k)).map(str::to_string));
+                keys.extend(
+                    o.iter()
+                        .filter_map(|(k, _)| k.strip_prefix(&prefix))
+                        .map(|rest| rest.split('.').next().unwrap_or(rest))
+                        .filter(|k| seen.insert(*k))
+                        .map(str::to_string),
+                );
             }
         }
-        keys.iter().try_fold(0i64, |index, key| match key.parse::<i64>() {
-            Ok(n) => n.checked_add(1).map(|next| index.max(next)),
-            Err(_) => index.checked_add(1),
-        })
+        keys.iter()
+            .try_fold(0i64, |index, key| match key.parse::<i64>() {
+                Ok(n) => n.checked_add(1).map(|next| index.max(next)),
+                Err(_) => index.checked_add(1),
+            })
     }
 
     pub fn count(&self, attribute: &str) -> usize {
@@ -348,14 +407,31 @@ impl Data {
     /// Every scalar leaf of `data` under its dotted key, in order (null and empty arrays or objects give nothing).
     /// Walks with an explicit stack, so deeply nested data cannot overflow the stack.
     fn patch(data: &Value, result: &mut Data, prefix: &str) {
-        let join = |a: &str, b: &str| if a.is_empty() { b.to_string() } else { format!("{a}.{b}") };
+        let join = |a: &str, b: &str| {
+            if a.is_empty() {
+                b.to_string()
+            } else {
+                format!("{a}.{b}")
+            }
+        };
         // pushed in reverse, so the first entry is handled first (the same order as the recursive version)
-        let mut todo: Vec<(String, &Value)> = data.entries().into_iter().rev().map(|(k, v)| (join(prefix, &k), v)).collect();
+        let mut todo: Vec<(String, &Value)> = data
+            .entries()
+            .into_iter()
+            .rev()
+            .map(|(k, v)| (join(prefix, &k), v))
+            .collect();
         while let Some((key, value)) = todo.pop() {
             if value.is_scalar() {
                 result.set(&key, value.clone());
             } else {
-                todo.extend(value.entries().into_iter().rev().map(|(k, v)| (join(&key, &k), v)));
+                todo.extend(
+                    value
+                        .entries()
+                        .into_iter()
+                        .rev()
+                        .map(|(k, v)| (join(&key, &k), v)),
+                );
             }
         }
     }
@@ -380,7 +456,11 @@ impl Data {
     /// appears in several places (shared copies, `$a = [$a, $a]`) once, so that kind of value takes linear time.
     pub fn remove_null(&mut self) {
         use std::collections::HashMap;
-        enum Job<'a> { Enter(&'a Value), Array(&'a Arc<Vec<Value>>, usize), Object(&'a Arc<Vec<(String, Value)>>, usize) }
+        enum Job<'a> {
+            Enter(&'a Value),
+            Array(&'a Arc<Vec<Value>>, usize),
+            Object(&'a Arc<Vec<(String, Value)>>, usize),
+        }
         let addr = |v: &Value| match v {
             Value::Array(a) if Arc::strong_count(a) > 1 => Some(Arc::as_ptr(a) as usize),
             Value::Object(o) if Arc::strong_count(o) > 1 => Some(Arc::as_ptr(o) as usize),
@@ -393,7 +473,10 @@ impl Data {
         while let Some(job) = jobs.pop() {
             match job {
                 Job::Enter(v) => {
-                    if let Some(cleaned) = addr(v).and_then(|p| done.get(&p)) { results.push(cleaned.clone()); continue; }
+                    if let Some(cleaned) = addr(v).and_then(|p| done.get(&p)) {
+                        results.push(cleaned.clone());
+                        continue;
+                    }
                     match v {
                         Value::Array(a) => {
                             let kept: Vec<&Value> = a.iter().filter(|x| !x.is_null()).collect();
@@ -401,7 +484,8 @@ impl Data {
                             jobs.extend(kept.into_iter().rev().map(Job::Enter));
                         }
                         Value::Object(o) => {
-                            let kept: Vec<&Value> = o.iter().map(|(_, x)| x).filter(|x| !x.is_null()).collect();
+                            let kept: Vec<&Value> =
+                                o.iter().map(|(_, x)| x).filter(|x| !x.is_null()).collect();
                             jobs.push(Job::Object(o, kept.len()));
                             jobs.extend(kept.into_iter().rev().map(Job::Enter));
                         }
@@ -411,19 +495,25 @@ impl Data {
                 Job::Array(a, n) => {
                     let items = results.split_off(results.len() - n);
                     let v = Value::array(items);
-                    if Arc::strong_count(a) > 1 { done.insert(Arc::as_ptr(a) as usize, v.clone()); }
+                    if Arc::strong_count(a) > 1 {
+                        done.insert(Arc::as_ptr(a) as usize, v.clone());
+                    }
                     results.push(v);
                 }
                 Job::Object(o, n) => {
                     let items = results.split_off(results.len() - n);
-                    let keys = o.iter().filter(|(_, x)| !x.is_null()).map(|(k, _)| k.clone());
+                    let keys = o
+                        .iter()
+                        .filter(|(_, x)| !x.is_null())
+                        .map(|(k, _)| k.clone());
                     let v = Value::object_from(keys.zip(items).collect());
-                    if Arc::strong_count(o) > 1 { done.insert(Arc::as_ptr(o) as usize, v.clone()); }
+                    if Arc::strong_count(o) > 1 {
+                        done.insert(Arc::as_ptr(o) as usize, v.clone());
+                    }
                     results.push(v);
                 }
             }
         }
         self.data = results.pop().unwrap_or(Value::Null);
     }
-
 }

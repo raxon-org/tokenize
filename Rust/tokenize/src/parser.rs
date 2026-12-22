@@ -2,7 +2,9 @@
 use crate::expr::*;
 use crate::value::Value;
 
-pub fn compile_file(path: &str) -> Result<Value, String> { compile_file_with(path, &Options::default()) }
+pub fn compile_file(path: &str) -> Result<Value, String> {
+    compile_file_with(path, &Options::default())
+}
 
 /// What `compile_file_with` can change.
 #[derive(Debug, Clone)]
@@ -14,7 +16,12 @@ pub struct Options {
 }
 
 impl Default for Options {
-    fn default() -> Self { Options { stack_size: crate::stack::STACK_SIZE, nesting: MAX_EXPR_DEPTH } }
+    fn default() -> Self {
+        Options {
+            stack_size: crate::stack::STACK_SIZE,
+            nesting: MAX_EXPR_DEPTH,
+        }
+    }
 }
 
 /// `compile_file` with other limits.
@@ -43,16 +50,29 @@ pub(crate) fn compile_inner(source: &str) -> Result<Value, String> {
     // inside `{{literal}} ... {{/literal}}`: where the closing tag starts; everything before it is text
     let mut literal_end: Option<usize> = None;
     while i < c.len() {
-        if literal_end == Some(i) { literal_end = None; }
+        if literal_end == Some(i) {
+            literal_end = None;
+        }
         if c[i] == '{' && c.get(i + 1) == Some(&'{') && literal_end.is_none() {
             flush_text(&mut out, &mut text, tl, tc, false);
             let end = find_tag_end(&c, i + 2).ok_or_else(|| unterminated_tag(&c, i, line, col))?;
             let tag: String = c[i..end + 2].iter().collect();
             let (sl, sc) = (line, col);
             for &ch in &c[i..end + 2] {
-                if ch == '\n' { line += 1; col = 1; } else { col += 1; }
+                if ch == '\n' {
+                    line += 1;
+                    col = 1;
+                } else {
+                    col += 1;
+                }
             }
-            let info = TagInfo { tag: tag.clone(), line: sl, length: end + 2 - i, start: sc, end: col };
+            let info = TagInfo {
+                tag: tag.clone(),
+                line: sl,
+                length: end + 2 - i,
+                start: sc,
+                end: col,
+            };
             let kind = parse_tag(&c[i + 2..end], &info).map_err(|e| {
                 let mut m = format!("{e} (line {sl}, column {sc})");
                 // `{{'C:\'}} it's {{1}}`: the escaped quote kept the string open past `}}` until a later quote closed it
@@ -62,28 +82,45 @@ pub(crate) fn compile_inner(source: &str) -> Result<Value, String> {
                 }
                 m
             })?;
-            let line_v = if line == sl { Value::Int(sl as i64) } else {
-                obj(vec![("start", (sl as i64).into()), ("end", (line as i64).into())])
+            let line_v = if line == sl {
+                Value::Int(sl as i64)
+            } else {
+                obj(vec![
+                    ("start", (sl as i64).into()),
+                    ("end", (line as i64).into()),
+                ])
             };
             let mut items = vec![
                 ("tag", Value::from(tag)),
                 ("line", line_v),
                 ("length", (info.length as i64).into()),
-                ("column", obj(vec![("start", (sc as i64).into()), ("end", (col as i64).into())])),
+                (
+                    "column",
+                    obj(vec![
+                        ("start", (sc as i64).into()),
+                        ("end", (col as i64).into()),
+                    ]),
+                ),
             ];
-            let opens_literal = kind.iter().any(|(k, v)| *k == "marker"
-                && v.get_path(&["name"]).and_then(|n| n.as_str()) == Some("literal")
-                && v.get_path(&["is_close"]).and_then(|b| b.as_bool()) == Some(false));
+            let opens_literal = kind.iter().any(|(k, v)| {
+                *k == "marker"
+                    && v.get_path(&["name"]).and_then(|n| n.as_str()) == Some("literal")
+                    && v.get_path(&["is_close"]).and_then(|b| b.as_bool()) == Some(false)
+            });
             items.extend(kind);
             push(&mut out, sl, obj(items));
             i = end + 2;
             if opens_literal {
-                literal_end = Some(find_literal_end(&c, i)
-                    .ok_or_else(|| format!("{{{{literal}}}} without {{{{/literal}}}} (line {sl}, column {sc})"))?);
+                literal_end = Some(find_literal_end(&c, i).ok_or_else(|| {
+                    format!("{{{{literal}}}} without {{{{/literal}}}} (line {sl}, column {sc})")
+                })?);
             }
             continue;
         }
-        if text.is_empty() { tl = line; tc = col; }
+        if text.is_empty() {
+            tl = line;
+            tc = col;
+        }
         let ch = c[i];
         i += 1;
         if ch == '\n' {
@@ -91,10 +128,17 @@ pub(crate) fn compile_inner(source: &str) -> Result<Value, String> {
             flush_text(&mut out, &mut text, tl, tc, true);
             line += 1;
             col = 1;
-        } else { text.push(ch); col += 1; }
+        } else {
+            text.push(ch);
+            col += 1;
+        }
     }
     flush_text(&mut out, &mut text, tl, tc, false);
-    Ok(Value::Object(std::sync::Arc::new(out.into_iter().map(|(l, v)| (l.to_string(), Value::Array(v.into()))).collect())))
+    Ok(Value::Object(std::sync::Arc::new(
+        out.into_iter()
+            .map(|(l, v)| (l.to_string(), Value::Array(v.into())))
+            .collect(),
+    )))
 }
 
 /// Where the first `{{/literal}}` at or after `j` starts (spaces allowed inside the braces, as in any tag). Everything
@@ -104,11 +148,17 @@ fn find_literal_end(c: &[char], mut j: usize) -> Option<usize> {
     while j + 1 < c.len() {
         if c[j] == '{' && c[j + 1] == '{' {
             let mut k = j + 2;
-            while k < c.len() && c[k].is_whitespace() { k += 1; }
+            while k < c.len() && c[k].is_whitespace() {
+                k += 1;
+            }
             if c.get(k..k + close.len()) == Some(&close[..]) {
                 k += close.len();
-                while k < c.len() && c[k].is_whitespace() { k += 1; }
-                if c.get(k) == Some(&'}') && c.get(k + 1) == Some(&'}') { return Some(j); }
+                while k < c.len() && c[k].is_whitespace() {
+                    k += 1;
+                }
+                if c.get(k) == Some(&'}') && c.get(k + 1) == Some(&'}') {
+                    return Some(j);
+                }
             }
         }
         j += 1;
@@ -123,22 +173,55 @@ fn push(out: &mut Vec<(usize, Vec<Value>)>, line: usize, node: Value) {
     }
 }
 
-fn flush_text(out: &mut Vec<(usize, Vec<Value>)>, text: &mut String, l: usize, c: usize, multi: bool) {
-    if text.is_empty() { return; }
+fn flush_text(
+    out: &mut Vec<(usize, Vec<Value>)>,
+    text: &mut String,
+    l: usize,
+    c: usize,
+    multi: bool,
+) {
+    if text.is_empty() {
+        return;
+    }
     let t = std::mem::take(text);
     // the line break is not counted: `\n`, or `\r\n` for Windows line endings (the text keeps it as written)
-    let len = t.chars().count() - if !multi { 0 } else if t.ends_with("\r\n") { 2 } else { 1 };
+    let len = t.chars().count()
+        - if !multi {
+            0
+        } else if t.ends_with("\r\n") {
+            2
+        } else {
+            1
+        };
     let (l, c, len) = (l as i64, c as i64, len as i64);
     let node = if multi {
         obj(vec![
             ("text", t.into()),
             ("is_multiline", true.into()),
-            ("line", obj(vec![("start", l.into()), ("end", (l + 1).into())])),
-            ("length", obj(vec![("start", len.into()), ("end", 0.into())])),
-            ("column", Value::Object(vec![
-                (l.to_string(), obj(vec![("start", c.into()), ("end", (c + len).into())])),
-                ((l + 1).to_string(), obj(vec![("start", 1.into()), ("end", 1.into())])),
-            ].into())),
+            (
+                "line",
+                obj(vec![("start", l.into()), ("end", (l + 1).into())]),
+            ),
+            (
+                "length",
+                obj(vec![("start", len.into()), ("end", 0.into())]),
+            ),
+            (
+                "column",
+                Value::Object(
+                    vec![
+                        (
+                            l.to_string(),
+                            obj(vec![("start", c.into()), ("end", (c + len).into())]),
+                        ),
+                        (
+                            (l + 1).to_string(),
+                            obj(vec![("start", 1.into()), ("end", 1.into())]),
+                        ),
+                    ]
+                    .into(),
+                ),
+            ),
         ])
     } else {
         obj(vec![
@@ -146,7 +229,10 @@ fn flush_text(out: &mut Vec<(usize, Vec<Value>)>, text: &mut String, l: usize, c
             ("is_multiline", false.into()),
             ("line", l.into()),
             ("length", len.into()),
-            ("column", obj(vec![("start", c.into()), ("end", (c + len).into())])),
+            (
+                "column",
+                obj(vec![("start", c.into()), ("end", (c + len).into())]),
+            ),
         ])
     };
     push(out, l as usize, node);
@@ -164,11 +250,22 @@ pub(crate) fn runaway_quote(inner: &str) -> Option<char> {
         match quote {
             Some(q) => {
                 if c[j] == '\\' {
-                    if c.get(j + 1) == Some(&q) && c.get(j + 2) == Some(&'}') && c.get(j + 3) == Some(&'}') { return Some(q); }
+                    if c.get(j + 1) == Some(&q)
+                        && c.get(j + 2) == Some(&'}')
+                        && c.get(j + 3) == Some(&'}')
+                    {
+                        return Some(q);
+                    }
                     j += 1;
-                } else if c[j] == q { quote = None; }
+                } else if c[j] == q {
+                    quote = None;
+                }
             }
-            None => if c[j] == '\'' || c[j] == '"' { quote = Some(c[j]); },
+            None => {
+                if c[j] == '\'' || c[j] == '"' {
+                    quote = Some(c[j]);
+                }
+            }
         }
         j += 1;
     }
@@ -180,11 +277,21 @@ pub(crate) fn runaway_quote(inner: &str) -> Option<char> {
 /// before a quote, says how to end a string with a backslash.
 fn unterminated_tag(c: &[char], i: usize, line: usize, col: usize) -> String {
     let plain = format!("unterminated tag at line {line}, column {col}");
-    let Some(close) = (i + 2..c.len().saturating_sub(1)).find(|&j| c[j] == '}' && c[j + 1] == '}') else { return plain };
+    let Some(close) = (i + 2..c.len().saturating_sub(1)).find(|&j| c[j] == '}' && c[j + 1] == '}')
+    else {
+        return plain;
+    };
     // where is each character: line and column, counted from the tag
     let at = |k: usize| {
         let (mut l, mut cl) = (line, col);
-        for &ch in &c[i..k] { if ch == '\n' { l += 1; cl = 1; } else { cl += 1; } }
+        for &ch in &c[i..k] {
+            if ch == '\n' {
+                l += 1;
+                cl = 1;
+            } else {
+                cl += 1;
+            }
+        }
         (l, cl)
     };
     let (mut quote, mut escaped_quote) = (None::<(char, usize)>, false);
@@ -192,14 +299,27 @@ fn unterminated_tag(c: &[char], i: usize, line: usize, col: usize) -> String {
     while j < close {
         match quote {
             Some((q, _)) => {
-                if c[j] == '\\' { if c.get(j + 1) == Some(&q) { escaped_quote = true; } j += 1; }
-                else if c[j] == q { quote = None; escaped_quote = false; }
+                if c[j] == '\\' {
+                    if c.get(j + 1) == Some(&q) {
+                        escaped_quote = true;
+                    }
+                    j += 1;
+                } else if c[j] == q {
+                    quote = None;
+                    escaped_quote = false;
+                }
             }
-            None => if c[j] == '\'' || c[j] == '"' { quote = Some((c[j], j)); },
+            None => {
+                if c[j] == '\'' || c[j] == '"' {
+                    quote = Some((c[j], j));
+                }
+            }
         }
         j += 1;
     }
-    let Some((q, start)) = quote else { return plain };
+    let Some((q, start)) = quote else {
+        return plain;
+    };
     let (sl, sc) = at(start);
     let mut msg = format!("unterminated string in the tag at line {line}, column {col}: the string at line {sl}, column {sc} runs past the }}}}");
     if escaped_quote {
@@ -212,10 +332,19 @@ fn find_tag_end(c: &[char], mut j: usize) -> Option<usize> {
     let mut quote: Option<char> = None;
     while j < c.len() {
         match quote {
-            Some(q) => { if c[j] == '\\' { j += 1; } else if c[j] == q { quote = None; } }
+            Some(q) => {
+                if c[j] == '\\' {
+                    j += 1;
+                } else if c[j] == q {
+                    quote = None;
+                }
+            }
             None => {
-                if c[j] == '\'' || c[j] == '"' { quote = Some(c[j]); }
-                else if c[j] == '}' && c.get(j + 1) == Some(&'}') { return Some(j); }
+                if c[j] == '\'' || c[j] == '"' {
+                    quote = Some(c[j]);
+                } else if c[j] == '}' && c.get(j + 1) == Some(&'}') {
+                    return Some(j);
+                }
             }
         }
         j += 1;
@@ -227,28 +356,55 @@ fn parse_tag(inner: &[char], info: &TagInfo) -> Result<Vec<(&'static str, Value)
     let s: String = inner.iter().collect();
     let t = s.trim();
     let tc: Vec<char> = t.chars().collect();
-    if tc.is_empty() { return Err("empty tag".into()); }
+    if tc.is_empty() {
+        return Err("empty tag".into());
+    }
 
     // markers: {{RAX}}, {{/script}}
-    let (close, name) = if tc[0] == '/' { (true, &tc[1..]) } else { (false, &tc[..]) };
+    let (close, name) = if tc[0] == '/' {
+        (true, &tc[1..])
+    } else {
+        (false, &tc[..])
+    };
     let word: String = name.iter().collect::<String>().to_lowercase();
     let is_literal = matches!(word.as_str(), "true" | "false" | "null");
     // a `-` joins words (`{{my-block}}`) but must be followed by a letter or `_`: `{{total-1}}` is a subtraction
-    let dashes_join_words = name.iter().enumerate()
-        .all(|(k, x)| *x != '-' || name.get(k + 1).is_some_and(|n| n.is_alphabetic() || *n == '_'));
+    let dashes_join_words = name.iter().enumerate().all(|(k, x)| {
+        *x != '-'
+            || name
+                .get(k + 1)
+                .is_some_and(|n| n.is_alphabetic() || *n == '_')
+    });
     if !name.is_empty() && !is_literal && (name[0].is_alphabetic() || name[0] == '_')
         && name.iter().all(|x| is_ident(*x) || *x == '-') && dashes_join_words
         // each part between dashes is a whole name: `{{a.}}` and `{{a\}}` are not markers
-        && name.split(|x| *x == '-').all(is_name) {
+        && name.split(|x| *x == '-').all(is_name)
+    {
         let name: String = name.iter().collect();
         let mut arr = vec![];
-        if close { arr.push(obj(vec![("type", "symbol".into()), ("value", "/".into())])); }
-        arr.push(obj(vec![("type", "string".into()), ("value", name.clone().into()), ("execute", name.clone().into()), ("is_raw", true.into())]));
-        return Ok(vec![("marker", obj(vec![
-            ("value", obj(vec![("string", info.tag.clone().into()), ("array", Value::Array(arr.into()))])),
-            ("is_close", close.into()),
-            ("name", name.into()),
-        ]))]);
+        if close {
+            arr.push(obj(vec![("type", "symbol".into()), ("value", "/".into())]));
+        }
+        arr.push(obj(vec![
+            ("type", "string".into()),
+            ("value", name.clone().into()),
+            ("execute", name.clone().into()),
+            ("is_raw", true.into()),
+        ]));
+        return Ok(vec![(
+            "marker",
+            obj(vec![
+                (
+                    "value",
+                    obj(vec![
+                        ("string", info.tag.clone().into()),
+                        ("array", Value::Array(arr.into())),
+                    ]),
+                ),
+                ("is_close", close.into()),
+                ("name", name.into()),
+            ]),
+        )]);
     }
 
     // method call: name(args)
@@ -258,19 +414,33 @@ fn parse_tag(inner: &[char], info: &TagInfo) -> Result<Vec<(&'static str, Value)
         let name = raw.trim_end().to_string();
         let spaced = name.len() < raw.len();
         // a method name is a whole name: `{{1(2)}}` and `{{.(1)}}` are expressions, not method calls
-        if is_name(&name.chars().collect::<Vec<_>>()) && !(spaced && is_keyword(&name))
-            && find_close(&tc, p) == Some(tc.len() - 1) {
+        if is_name(&name.chars().collect::<Vec<_>>())
+            && !(spaced && is_keyword(&name))
+            && find_close(&tc, p) == Some(tc.len() - 1)
+        {
             let mut argument = vec![];
-            let args = split_args(&tc[p + 1..tc.len() - 1]).map_err(|e| format!("{e} in {name}(...)"))?;
-            for a in args { argument.push(value_of(&a, info, true)?); }
-            return Ok(vec![("method", obj(vec![("name", name.into()), ("argument", Value::Array(argument.into()))]))]);
+            let args =
+                split_args(&tc[p + 1..tc.len() - 1]).map_err(|e| format!("{e} in {name}(...)"))?;
+            for a in args {
+                argument.push(value_of(&a, info, true)?);
+            }
+            return Ok(vec![(
+                "method",
+                obj(vec![
+                    ("name", name.into()),
+                    ("argument", Value::Array(argument.into())),
+                ]),
+            )]);
         }
     }
 
     // variable: [!][(cast)]$name[index]... [op value]
     let mut p = 0;
     let mut nots = 0;
-    while tc.get(p) == Some(&'!') { nots += 1; p += 1; }
+    while tc.get(p) == Some(&'!') {
+        nots += 1;
+        p += 1;
+    }
     let mut cast: Option<String> = None;
     if tc.get(p) == Some(&'(') {
         if let Some(e) = find_close(&tc, p) {
@@ -279,11 +449,17 @@ fn parse_tag(inner: &[char], info: &TagInfo) -> Result<Vec<(&'static str, Value)
             let mut q = e + 1;
             let is_type = !name.is_empty() && name.chars().all(char::is_alphabetic);
             if is_type {
-                while tc.get(q).is_some_and(|c| c.is_whitespace()) { q += 1; }
+                while tc.get(q).is_some_and(|c| c.is_whitespace()) {
+                    q += 1;
+                }
             }
             if tc.get(q) == Some(&'$') {
                 // `(1)$a` is not a cast: a cast is a type name
-                if !is_type { return Err(format!("invalid cast '({name})': a cast is a type name, as in (int) $a")); }
+                if !is_type {
+                    return Err(format!(
+                        "invalid cast '({name})': a cast is a type name, as in (int) $a"
+                    ));
+                }
                 cast = Some(name);
                 p = q;
             }
@@ -298,11 +474,23 @@ fn parse_tag(inner: &[char], info: &TagInfo) -> Result<Vec<(&'static str, Value)
             let mut index: Vec<String> = vec![];
             loop {
                 let mut open = q;
-                while tc.get(open).is_some_and(|c| c.is_whitespace()) { open += 1; }
-                if tc.get(open) != Some(&'[') { break; }
-                let Some(e) = find_close(&tc, open) else { break };
-                let key = tc[open + 1..e].iter().collect::<String>().trim().to_string();
-                if key.is_empty() { break; }
+                while tc.get(open).is_some_and(|c| c.is_whitespace()) {
+                    open += 1;
+                }
+                if tc.get(open) != Some(&'[') {
+                    break;
+                }
+                let Some(e) = find_close(&tc, open) else {
+                    break;
+                };
+                let key = tc[open + 1..e]
+                    .iter()
+                    .collect::<String>()
+                    .trim()
+                    .to_string();
+                if key.is_empty() {
+                    break;
+                }
                 index.push(key);
                 q = e + 1;
             }
@@ -315,29 +503,60 @@ fn parse_tag(inner: &[char], info: &TagInfo) -> Result<Vec<(&'static str, Value)
             };
             let r = if append { r[2..].trim_start() } else { r };
             let op = if append { Some("[]=") } else { None };
-            let op = op.or_else(|| ["++", "--", "??=", "+=", "-=", "**=", "*=", "/=", ".=", "%="].iter().find(|o| r.starts_with(**o)).copied())
-                .or_else(|| if r.starts_with('=') && !r.starts_with("==") && !r.starts_with("=>") { Some("=") } else { None });
-            let tail = op.map(|o| r[if o == "[]=" { 1 } else { o.len() }..].trim()).unwrap_or(r.trim());
+            let op = op
+                .or_else(|| {
+                    ["++", "--", "??=", "+=", "-=", "**=", "*=", "/=", ".=", "%="]
+                        .iter()
+                        .find(|o| r.starts_with(**o))
+                        .copied()
+                })
+                .or_else(|| {
+                    if r.starts_with('=') && !r.starts_with("==") && !r.starts_with("=>") {
+                        Some("=")
+                    } else {
+                        None
+                    }
+                });
+            let tail = op
+                .map(|o| r[if o == "[]=" { 1 } else { o.len() }..].trim())
+                .unwrap_or(r.trim());
             // `{{$a = }}`: an assignment needs a value (it used to fall through and become an expression)
             if let Some(o) = op {
-                if o != "++" && o != "--" && tail.is_empty() { return Err(format!("missing value after '{o}'")); }
+                if o != "++" && o != "--" && tail.is_empty() {
+                    return Err(format!("missing value after '{o}'"));
+                }
             }
-            let ok = match op { Some("++") | Some("--") => tail.is_empty(), Some(_) => !tail.is_empty(),
+            let ok = match op {
+                Some("++") | Some("--") => tail.is_empty(),
+                Some(_) => !tail.is_empty(),
                 // reading an element (`{{$r[0]}}`) is an expression
-                None => tail.is_empty() && index.is_empty() };
+                None => tail.is_empty() && index.is_empty(),
+            };
             if ok {
                 let mut items = vec![
                     ("is_assign", Value::Bool(op.is_some())),
-                    ("is_not", if nots > 0 { Value::Bool(nots % 2 == 1) } else { Value::Null }),
+                    (
+                        "is_not",
+                        if nots > 0 {
+                            Value::Bool(nots % 2 == 1)
+                        } else {
+                            Value::Null
+                        },
+                    ),
                     ("operator", op.map_or(Value::Null, |o| o.into())),
                     ("name", name.into()),
                 ];
                 if !index.is_empty() {
-                    let keys = index.iter().map(|k| value_of(k, info, false)).collect::<Result<Vec<_>, _>>()?;
+                    let keys = index
+                        .iter()
+                        .map(|k| value_of(k, info, false))
+                        .collect::<Result<Vec<_>, _>>()?;
                     items.push(("index", Value::Array(keys.into())));
                 }
                 if let Some(o) = op {
-                    if o != "++" && o != "--" { items.push(("value", value_of(tail, info, false)?)); }
+                    if o != "++" && o != "--" {
+                        items.push(("value", value_of(tail, info, false)?));
+                    }
                 }
                 items.push(("cast", cast.map_or(Value::Bool(false), |c| c.into())));
                 return Ok(vec![("variable", obj(items))]);
