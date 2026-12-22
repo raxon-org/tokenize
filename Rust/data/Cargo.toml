@@ -1,6 +1,6 @@
 [package]
 name = "raxon_data"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2021"
 description = "Raxon Data: a dynamic value type and a store for nested data with dotted names"
 
