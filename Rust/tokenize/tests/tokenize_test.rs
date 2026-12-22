@@ -1129,3 +1129,233 @@ fn a_broken_modifier_is_an_error() {
         5
     );
 }
+
+/// The tokens of an expression, or of the value of an assignment: symbols and words as they are, other values as json.
+#[track_caller]
+fn tokens(src: &str) -> String {
+    let tag = first(src);
+    let array = tag
+        .get_path(&["expression", "array"])
+        .or_else(|| tag.get_path(&["variable", "value", "array"]))
+        .unwrap_or_else(|| panic!("{src} has no tokens"));
+    let text = |t: &Value| match t.get_path(&["value"]) {
+        Some(Value::String(s)) => s.to_string(),
+        Some(v) => v.to_json(false),
+        None => ty_at(t, &["string"]),
+    };
+    let all: Vec<String> = array.entries().iter().map(|(_, t)| text(t)).collect();
+    all.join(" ")
+}
+
+#[test]
+fn a_minus_after_an_increment_subtracts() {
+    // the `-` became part of the number, which left `$a++` and `-1` without an operator between them
+    for (src, want) in [
+        ("{{$x = $a++ -1}}", "$a ++ - 1"),
+        ("{{$a++-1}}", "$a ++ - 1"),
+        ("{{$a-- -1}}", "$a -- - 1"),
+        ("{{$a[0]++ -.5}}", "$a [0] ++ - 0.5"),
+        ("{{$x = $a++ - -1}}", "$a ++ - -1"),
+        // before a value `++` is no value itself
+        ("{{$b + ++$a -1}}", "$b + ++ $a - 1"),
+        ("{{$b * -1}}", "$b * -1"),
+    ] {
+        assert_eq!(tokens(src), want, "{src}");
+    }
+    has(compile_err("{{++|>f}}"), "missing value before '|>'");
+}
+
+#[test]
+fn a_number_may_end_in_a_dot() {
+    for (src, want) in [
+        ("{{1.}}", "1.0"),
+        ("{{$x = 1. + 2}}", "1.0 + 2"),
+        ("{{1. -2}}", "1.0 - 2"),
+        ("{{-1.}}", "-1.0"),
+        ("{{1.e3}}", "1000.0"),
+        ("{{1.E-1 + 1.e+2}}", "0.1 + 100.0"),
+        ("{{1_000. * 2}}", "1000.0 * 2"),
+        ("{{010.}}", "10.0"),
+        ("{{(1.)}}", "( 1.0 )"),
+        ("{{1. != 2}}", "1.0 != 2"),
+        ("{{1. and 2}}", "1.0 and 2"),
+        ("{{$x ? 1. : 2}}", "$x ? 1.0 : 2"),
+        // before a value the dot still joins two texts
+        ("{{1.'a'}}", "1 . 'a'"),
+        ("{{1. $a}}", "1 . $a"),
+        ("{{1 . 2}}", "1 . 2"),
+        ("{{1.foo}}", "1 . foo"),
+        ("{{1.5.'a'}}", "1.5 . 'a'"),
+        ("{{$a.1.'b'}}", "$a.1 . 'b'"),
+    ] {
+        assert_eq!(tokens(src), want, "{src}");
+    }
+    assert_eq!(expr_mods("{{$a|>f:1.:2}}"), ["f(1.,2)"]);
+    assert_eq!(expr_mods("{{$a|>f:1.e3 + 2}}"), ["f(1.e3)"]);
+    assert_eq!(expr_mods("{{$a|>f:1.'b'}}"), ["f(1)"]);
+    has(compile_err("{{1._5}}"), "bad number");
+}
+
+#[test]
+fn a_power_goes_before_a_minus_sign() {
+    for (src, want) in [
+        ("{{-2 ** 2}}", "- 2 ** 2"),
+        ("{{$x = 3 * -2**2}}", "3 * - 2 ** 2"),
+        ("{{-1_0.5e1 ** 2}}", "- 105.0 ** 2"),
+        ("{{-0x10 ** 2}}", "- 16 ** 2"),
+        ("{{2 ** -1}}", "2 ** -1"),
+        ("{{2 ** -1 ** 2}}", "2 ** - 1 ** 2"),
+        ("{{(-2) ** 2}}", "( -2 ) ** 2"),
+        ("{{-2 * 2}}", "-2 * 2"),
+    ] {
+        assert_eq!(tokens(src), want, "{src}");
+    }
+}
+
+#[test]
+fn bit_operators_can_assign() {
+    for op in ["&=", "|=", "^=", "<<=", ">>="] {
+        let v = first(&format!("{{{{$a {op} 1}}}}"));
+        assert_eq!(ty_at(&v, &["variable", "operator"]), op);
+        assert_eq!(ty_at(&v, &["variable", "value", "string"]), "1");
+        let v = first(&format!("{{{{$a['x']{op}$b}}}}"));
+        assert_eq!(ty_at(&v, &["variable", "operator"]), op);
+        assert_eq!(ty_at(&v, &["variable", "index", "0", "string"]), "'x'");
+        // one symbol inside an expression
+        let v = tokens(&format!("{{{{$x = $a {op} 1}}}}"));
+        assert_eq!(v, format!("$a {op} 1"));
+        has(
+            compile_err(&format!("{{{{$a {op}}}}}")),
+            &format!("missing value after '{op}'"),
+        );
+    }
+    for (src, want) in [
+        ("{{$a & 1 | 2 ^ 3}}", "$a & 1 | 2 ^ 3"),
+        ("{{$a << 1 >> 2}}", "$a << 1 >> 2"),
+        ("{{$a <= 1 && $b >= 2 || $c}}", "$a <= 1 && $b >= 2 || $c"),
+    ] {
+        assert_eq!(tokens(src), want, "{src}");
+    }
+}
+
+#[test]
+fn unbalanced_parentheses_are_an_error() {
+    for src in [
+        "{{(1 + 2}}",
+        "{{$x = [(1, 2]}}",
+        "{{$a[(1] = 2}}",
+        "{{((1)}}",
+    ] {
+        has(compile_err(src), "unclosed '(' (line 1, column 1)");
+    }
+    for src in ["{{1 + 2)}}", "{{$x = f(1))}}", "{{)(}}", "{{[1)]}}"] {
+        has(compile_err(src), "')' without '(' (line 1, column 1)");
+    }
+    has(compile_err("{{$x = 1]}}"), "']' without '['");
+    // parentheses in a string are text
+    assert_eq!(
+        tokens("{{((1) + ('(' . ')]'))}}"),
+        "( ( 1 ) + ( '(' . ')]' ) )"
+    );
+}
+
+#[test]
+fn the_escaped_quote_hint_is_only_given_for_a_tag_that_runs_on() {
+    let hint = "this tag runs on past";
+    let e = compile_err(r#"{{foo("\"}}", ,1)}}"#);
+    has(e.clone(), "empty argument in foo(...)");
+    assert!(!e.contains(hint), "{e}");
+    // the string that is fine does not hide a later one that is not
+    let e = compile_err(r#"{{f('\'}}') . 'C:\'}} it's f(1,,2)}}"#);
+    has(e, hint);
+    has(compile_err(r"{{'C:\'}} it's {{f(1,,2)}}"), hint);
+    // many of them do not make it slow
+    let many = format!("{{{{foo({}, ,1)}}}}", vec![r#""\"}}""#; 20_000].join(","));
+    has(compile_err(&many), "empty argument in foo(...)");
+}
+
+#[test]
+fn a_dot_and_digits_after_a_cast_or_a_word_is_a_number() {
+    for (src, want) in [
+        ("{{$x = (int) .5}}", "( int ) 0.5"),
+        ("{{(string).5 . 'a'}}", "( string ) 0.5 . 'a'"),
+        ("{{( FLOAT ) .5}}", "( FLOAT ) 0.5"),
+        ("{{$a and .5}}", "$a and 0.5"),
+        ("{{$a OR .5}}", "$a OR 0.5"),
+        ("{{$a xor (int) .5 + 1}}", "$a xor ( int ) 0.5 + 1"),
+        ("{{$a instanceof .5}}", "$a instanceof 0.5"),
+        // after a value the dot joins
+        ("{{(1).5}}", "( 1 ) . 5"),
+        ("{{($a) .5}}", "( $a ) . 5"),
+        ("{{('int').5}}", "( 'int' ) . 5"),
+        ("{{(foo) .5}}", "( foo ) . 5"),
+        ("{{(1 + int) .5}}", "( 1 + int ) . 5"),
+        ("{{$a .5}}", "$a . 5"),
+        ("{{foo .5}}", "foo . 5"),
+        ("{{(int) $a .5}}", "( int ) $a . 5"),
+        ("{{(int) 1 .5}}", "( int ) 1 . 5"),
+        // and a minus stays a symbol
+        ("{{(int) -5}}", "( int ) - 5"),
+        ("{{$a and -5}}", "$a and - 5"),
+    ] {
+        assert_eq!(tokens(src), want, "{src}");
+    }
+}
+
+#[test]
+fn a_dot_after_a_number_that_ends_in_a_dot_joins() {
+    for (src, want) in [
+        ("{{$x = 1. . 2}}", "1.0 . 2"),
+        ("{{1..'x'}}", "1.0 . 'x'"),
+        ("{{1. .$a}}", "1.0 . $a"),
+        ("{{1...1}}", "1.0 . 0.1"),
+        ("{{1 . . 2}}", "1 . . 2"),
+        // two numbers without an operator in PHP
+        ("{{1..5}}", "1 . 0.5"),
+    ] {
+        assert_eq!(tokens(src), want, "{src}");
+    }
+    assert_eq!(expr_mods("{{$a|>f:1. . 2}}"), ["f(1.)"]);
+}
+
+#[test]
+fn a_long_number_is_read_in_linear_time() {
+    // every dot looked back over all the digits before it: 3.5 seconds in a release build
+    let n = 60_000;
+    let src = format!("{{{{$a|>f:{}{}}}}}", "1".repeat(n), ".1".repeat(n));
+    let start = std::time::Instant::now();
+    has(compile_err(&src), "number too large");
+    assert!(start.elapsed().as_secs() < 3, "{:?}", start.elapsed());
+}
+
+#[test]
+fn not_equal_nullsafe_and_spread_are_one_symbol() {
+    for (src, want) in [
+        ("{{$a <> 1}}", "$a <> 1"),
+        ("{{$a<>-1}}", "$a <> -1"),
+        ("{{$a <=> 1}}", "$a <=> 1"),
+        ("{{$a < 1 > 2}}", "$a < 1 > 2"),
+        ("{{$a?->b}}", "$a ?-> b"),
+        ("{{$a?->b->c?->d}}", "$a ?-> b -> c ?-> d"),
+        ("{{$a ? -1 : 2}}", "$a ? -1 : 2"),
+        ("{{$a ?? $b}}", "$a ?? $b"),
+        ("{{...$a}}", "... $a"),
+        ("{{'a'..5}}", "'a' . 0.5"),
+    ] {
+        assert_eq!(tokens(src), want, "{src}");
+    }
+    let v = first("{{f(1, ...$x)}}");
+    assert_eq!(
+        ty_at(&v, &["method", "argument", "1", "array", "0", "value"]),
+        "..."
+    );
+    let v = first("{{$x = [...$a]}}");
+    let spread = ["variable", "value", "array", "0", "array", "1", "value"];
+    assert_eq!(ty_at(&v, &spread), "...");
+    // part of a modifier's argument, as `->` is, and no start of a ternary
+    assert_eq!(expr_mods("{{$a|>f:$b?->c:2}}"), ["f($b?->c,2)"]);
+    assert_eq!(expr_mods("{{$a|>f:$b?->c(1)[0] + 1}}"), ["f($b?->c(1)[0])"]);
+    assert_eq!(expr_mods("{{$x?->a|>f : 1}}"), ["f(1)"]);
+    assert_eq!(expr_mods("{{$x ? $a|>f:1 : 2}}"), ["f(1)"]);
+    assert_eq!(expr_mods("{{$a|>f:$b ?-> c}}"), ["f($b)"]);
+}

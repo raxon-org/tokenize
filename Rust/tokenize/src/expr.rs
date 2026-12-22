@@ -395,21 +395,18 @@ pub fn tokenize(c: &[char], info: &TagInfo, unknown: bool) -> Result<Vec<Value>,
     let mut i = 0;
     let mut prev_value = false;
     let mut ternary = vec![0usize]; // `?` symbols still waiting for their `:`, for each open parenthesis
+    let mut parens = 0usize; // grouping parentheses still open
+    let mut before_operand = false; // after a cast or a word such as `and`: a value follows, so `.5` is a number
     while i < c.len() {
         let ch = c[i];
         if ch.is_whitespace() {
             i += 1;
             continue;
         }
+        let operand = std::mem::take(&mut before_operand);
         // modifiers: `|>name` and `|>name:argument:argument`
         if ch == '|' && c.get(i + 1) == Some(&'>') {
-            let after_step = matches!(
-                out.last()
-                    .and_then(|t: &Value| t.get_path(&["value"]))
-                    .and_then(|v| v.as_str()),
-                Some("++" | "--")
-            );
-            if !prev_value && !after_step {
+            if !prev_value {
                 return Err("missing value before '|>'".into());
             }
             let (token, e) = modifier(c, i, ternary.last().is_some_and(|n| *n > 0), info)?;
@@ -446,7 +443,16 @@ pub fn tokenize(c: &[char], info: &TagInfo, unknown: bool) -> Result<Vec<Value>,
             || (ch == '-'
                 && !prev_value
                 && (digit_at(i + 1) || (c.get(i + 1) == Some(&'.') && digit_at(i + 2))))
-            || (ch == '.' && digit_at(i + 1) && !prev_value);
+            || (ch == '.' && digit_at(i + 1) && (!prev_value || operand));
+        // `**` goes before a minus sign, as in PHP: `-2 ** 2` is -(2 ** 2), so there the `-` is a symbol of its own
+        if starts_number && ch == '-' {
+            let next = skip_space(c, number_end(c, i + 1));
+            if c.get(next) == Some(&'*') && c.get(next + 1) == Some(&'*') {
+                out.push(symbol("-"));
+                i += 1;
+                continue;
+            }
+        }
         if starts_number {
             let s = i;
             if c[i] == '-' {
@@ -485,6 +491,9 @@ pub fn tokenize(c: &[char], info: &TagInfo, unknown: bool) -> Result<Vec<Value>,
             if c.get(i) == Some(&'.') && digit_at(i + 1) {
                 float = true;
                 i = digits(c, s, i + 1, 10)?;
+            } else if i > int_start && ends_in_dot(c, i) {
+                float = true; // `1.` and `1.e3`
+                i += 1;
             }
             if i < c.len() && (c[i] == 'e' || c[i] == 'E') {
                 let mut k = i + 1;
@@ -609,6 +618,7 @@ pub fn tokenize(c: &[char], info: &TagInfo, unknown: bool) -> Result<Vec<Value>,
                 out.push(obj(items));
                 i = e + 1;
             } else {
+                before_operand = is_operator_word(&c[s..i]);
                 match word.to_lowercase().as_str() {
                     "true" => out.push(obj(vec![
                         ("type", "boolean".into()),
@@ -656,25 +666,43 @@ pub fn tokenize(c: &[char], info: &TagInfo, unknown: bool) -> Result<Vec<Value>,
         }
         // symbols
         let rest: String = c[i..c.len().min(i + 3)].iter().collect();
-        let sym = ["===", "!==", "<=>", "??=", "**="]
+        let sym = [
+            "===", "!==", "<=>", "??=", "**=", "<<=", ">>=", "?->", "...",
+        ]
+        .iter()
+        .find(|s| rest.starts_with(**s))
+        .copied()
+        .or_else(|| {
+            [
+                "=>", "==", "!=", "<>", "<=", ">=", "&&", "||", "++", "--", "+=", "-=", "**", "*=",
+                "/=", "%=", ".=", "&=", "|=", "^=", "??", "->", "::", "<<", ">>",
+            ]
             .iter()
             .find(|s| rest.starts_with(**s))
             .copied()
-            .or_else(|| {
-                [
-                    "=>", "==", "!=", "<=", ">=", "&&", "||", "++", "--", "+=", "-=", "**", "*=",
-                    "/=", "%=", ".=", "??", "->", "::", "<<", ">>",
-                ]
-                .iter()
-                .find(|s| rest.starts_with(**s))
-                .copied()
-            });
+        });
         let s: String = match sym {
             Some(s) => s.to_string(),
             None => ch.to_string(),
         };
         i += s.chars().count();
-        prev_value = s == ")" || s == "]";
+        prev_value = match s.as_str() {
+            ")" => true,
+            // after a value it is `$a++`, still a value: the `-` in `$a++ -1` subtracts
+            "++" | "--" => prev_value,
+            _ => false,
+        };
+        // a `[` and its `]` were read as an array above, so a `]` here has no `[`
+        match s.as_str() {
+            "(" => parens += 1,
+            ")" if parens == 0 => return Err("')' without '('".into()),
+            ")" => {
+                parens -= 1;
+                before_operand = ends_in_cast_type(&out);
+            }
+            "]" => return Err("']' without '['".into()),
+            _ => {}
+        }
         match s.as_str() {
             "(" | "{" => ternary.push(0),
             ")" | "}" => {
@@ -683,10 +711,8 @@ pub fn tokenize(c: &[char], info: &TagInfo, unknown: bool) -> Result<Vec<Value>,
                 }
             }
             "?" => {
-                if !(c.get(i) == Some(&'-') && c.get(i + 1) == Some(&'>')) {
-                    if let Some(n) = ternary.last_mut() {
-                        *n += 1;
-                    }
+                if let Some(n) = ternary.last_mut() {
+                    *n += 1;
                 }
             }
             ":" => {
@@ -698,7 +724,49 @@ pub fn tokenize(c: &[char], info: &TagInfo, unknown: bool) -> Result<Vec<Value>,
         }
         out.push(symbol(&s));
     }
+    if parens > 0 {
+        return Err("unclosed '('".into());
+    }
     Ok(out)
+}
+
+/// Whether the `.` at `dot`, after the digits of an int, belongs to the number, as in PHP: `1.` is 1.0 and `1.e3` is
+/// 1000.0. Not before a value: `1.'a'`, `1. $a` and `1..5` (errors in PHP) join two texts. In `1. . 2` the first dot
+/// belongs to the number and the second joins.
+fn ends_in_dot(c: &[char], dot: usize) -> bool {
+    if c.get(dot) != Some(&'.') {
+        return false;
+    }
+    if matches!(c.get(dot + 1), Some('e' | 'E')) {
+        let sign = usize::from(matches!(c.get(dot + 2), Some('+' | '-')));
+        if c.get(dot + 2 + sign).is_some_and(|x| x.is_ascii_digit()) {
+            return true;
+        }
+    }
+    let next = skip_space(c, dot + 1);
+    match c.get(next) {
+        Some('\'' | '"' | '$' | '(' | '[') => false,
+        Some('.') => !c.get(next + 1).is_some_and(|x| x.is_ascii_digit()),
+        Some('!') => c.get(next + 1) == Some(&'='),
+        Some(&x) if is_ident(x) => is_operator_word(&c[next..var_name_end(c, next)]),
+        _ => true,
+    }
+}
+
+/// Whether `out` ends in `(` and a cast type, so that the `)` after it makes a cast: `(int)`.
+fn ends_in_cast_type(out: &[Value]) -> bool {
+    let [.., open, word] = out else {
+        return false;
+    };
+    let text = |t: &Value, kind: &str| {
+        (t.get_path(&["type"]).and_then(|v| v.as_str()) == Some(kind))
+            .then(|| t.get_path(&["value"]).and_then(|v| v.as_str()))
+            .flatten()
+            .map(str::to_lowercase)
+    };
+    // a quoted `('int')` keeps its quotes in `value`, so it is not a type name
+    text(open, "symbol").is_some_and(|s| s == "(")
+        && text(word, "string").is_some_and(|w| is_cast_type(&w))
 }
 
 fn skip_space(c: &[char], mut i: usize) -> usize {
@@ -761,7 +829,7 @@ fn modifier(
 }
 
 /// Where the one value that starts at `s` ends: a string, number, variable, word, method call, `[...]` or `(...)`, with
-/// any `!`, `-` or `(cast)` before it and `[index]`, `->name` or `::name` after it. Returns `s` when there is none.
+/// any `!`, `-` or `(cast)` before it and `[index]`, `->name`, `?->name` or `::name` after it. Returns `s` when there is none.
 fn value_end(c: &[char], s: usize) -> Result<usize, String> {
     let close = |open: usize| {
         find_close(c, open)
@@ -828,11 +896,12 @@ fn value_end(c: &[char], s: usize) -> Result<usize, String> {
         _ => return Ok(s),
     };
     loop {
-        let two = (c.get(e), c.get(e + 1));
+        let arrow = e + usize::from(c.get(e) == Some(&'?') && c.get(e + 1) == Some(&'-')); // the `->` of `?->`
+        let two = (c.get(arrow), c.get(arrow + 1));
         if two.0 == Some(&'[') {
             e = close(e)?;
         } else if matches!(two, (Some('-'), Some('>')) | (Some(':'), Some(':'))) {
-            let from = e + 2 + usize::from(c.get(e + 2) == Some(&'$'));
+            let from = arrow + 2 + usize::from(c.get(arrow + 2) == Some(&'$'));
             let end = word(from)?;
             if end == from {
                 return Ok(e);
@@ -874,9 +943,16 @@ fn number_end(c: &[char], s: usize) -> usize {
     let decimal = !(c[s] == '0' && matches!(c.get(s + 1), Some('x' | 'X' | 'o' | 'O' | 'b' | 'B')));
     let digit = |k: usize| c.get(k).is_some_and(|x| x.is_ascii_digit());
     let mut i = s;
+    let mut whole = decimal; // only digits so far
     while i < c.len() {
         let sign = decimal && i > s && matches!(c[i], '+' | '-') && matches!(c[i - 1], 'e' | 'E');
-        if c[i].is_alphanumeric() || c[i] == '_' || ((c[i] == '.' || sign) && digit(i + 1)) {
+        let last_dot = whole && c[i] == '.' && ends_in_dot(c, i);
+        whole = whole && (c[i].is_ascii_digit() || c[i] == '_');
+        if c[i].is_alphanumeric()
+            || c[i] == '_'
+            || ((c[i] == '.' || sign) && digit(i + 1))
+            || last_dot
+        {
             i += 1;
         } else {
             break;

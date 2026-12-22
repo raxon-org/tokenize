@@ -3,7 +3,7 @@
 ```toml
 [package]
 name = "raxon_tokenize"
-version = "0.1.3"
+version = "0.1.4"
 edition = "2021"
 
 [lib]                     # the library: src/lib.rs

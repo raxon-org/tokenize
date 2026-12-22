@@ -57,12 +57,18 @@ become U+FFFD.
 ```
 
 - Starts with a digit. It can also start with `-` or `.` followed by a digit (or `-.` followed by a digit, as in `-.5`), but only when the previous token was
-  **not a value**. So in `-1 - -1` the second `-` is the minus symbol and the third is part of `-1`.
+  **not a value**. So in `-1 - -1` the second `-` is the minus symbol and the third is part of `-1`. `$a++` is still a
+  value, so `$a++ -1` subtracts 1.
+- Before `**` the `-` is always a symbol of its own: `-2 ** 2` is `-` `2` `**` `2`, because PHP reads it as `-(2 ** 2)`.
+  `(-2) ** 2` keeps the number `-2`.
+- After a cast (`(int) .5`) or a word such as `and` (`$a and .5`), `.5` is a number too. The `-` in `(int) -5` stays a symbol.
 - `_` between two digits is ignored: `1_000` is `1000`, `1.000_5` is `1.0005`. A `_` anywhere else (`1_`, `1__0`, `1_.5`, `1._5`) is an error: `bad number`.
 - `0x1F` (hex), `0o17` (octal) and `0b101` (binary) are ints, as in PHP, `_` allowed between digits. Past int64 they become a float. `0x` with no digits, or a digit outside the base (`0b12`, `0x1G`), is an error: `bad number`.
 - An int with a leading `0` is octal, as in PHP: `0755` is `493`, `-010` is `-8`. A digit 8 or 9 in it (`089`) is an error: `bad number`. A float stays decimal: `0755.5` is `755.5`, `09e1` is `90.0`.
-- It is a **float** when there is a decimal part (`3.14`, `.5`) or an exponent (`1e3`, `2.5E-3`). Otherwise it
+- It is a **float** when there is a decimal part (`3.14`, `.5`), a `.` at the end (`1.`, `1.e3`) or an exponent (`1e3`, `2.5E-3`). Otherwise it
   is an **int**.
+- Before a value, a `.` straight after an int is not part of the number: `1.'a'` and `1. $a` join two texts. PHP gives
+  a syntax error there. In `1. . 2` the first dot belongs to the number and the second one joins, as in PHP.
 - An int too big for 64 bits becomes a float: `9223372036854775808` → `9.223372036854776e18`.
 - A number beyond the float range (`1e400`, or an int of more than about 309 digits) is an error:
   `number too large: '1e400' (the largest is about 1.8e308)`. JSON can't write infinity, so the number would
@@ -153,7 +159,7 @@ it. Several modifiers follow each other as separate tokens and apply from left t
 - `string` is the raw text. Each argument is a `{string, array}` pair, as for a method; a method in it has unknown
   position fields.
 - An argument is **one value**: a string, number, variable, word, method call, `[…]` or `(…)`, with any `!`, `-` or
-  `(cast)` before it and `[index]`, `->name` or `::name` after it. An operator ends it: in `$a|>f:1 + 2` the argument is
+  `(cast)` before it and `[index]`, `->name`, `?->name` or `::name` after it. An operator ends it: in `$a|>f:1 + 2` the argument is
   `1`. Use parentheses for more: `$a|>f:(1 + 2)`.
 - Before a `$`, any word in parentheses is a cast. Before another value (`(int)'5'`) only a PHP type is: `int`, `integer`,
   `float`, `double`, `string`, `bool`, `boolean`, `array`, `object` or `binary`.
@@ -167,8 +173,8 @@ Everything else. The longest match wins:
 
 | Length | Symbols |
 |---|---|
-| 3 | `===` `!==` `<=>` `??=` `**=` |
-| 2 | `=>` `==` `!=` `<=` `>=` `&&` `\|\|` `++` `--` `+=` `-=` `**` `*=` `/=` `%=` `.=` `??` `->` `::` `<<` `>>` |
+| 3 | `===` `!==` `<=>` `??=` `**=` `<<=` `>>=` `?->` `...` |
+| 2 | `=>` `==` `!=` `<>` `<=` `>=` `&&` `\|\|` `++` `--` `+=` `-=` `**` `*=` `/=` `%=` `.=` `&=` `\|=` `^=` `??` `->` `::` `<<` `>>` |
 | 1 | any other single character: `+ - * / % . = < > ! ? : , ( ) { } & \| ^ ~ @ #` … |
 
 ```json
@@ -176,7 +182,8 @@ Everything else. The longest match wins:
 ```
 
 Parentheses for grouping are **not** nested: `(1 + 2)` gives the symbols `(` and `)` around the tokens.
-After `)` or `]` the next `-` or `.` counts as an operator, not as part of a number.
+They must be balanced, and so must `[` and `]`. `{` and `}` are not checked.
+After `)` or `]` the next `-` or `.` counts as an operator, not as part of a number (except a `.` after a [cast](#number-int--float)).
 
 ## Nesting limit and stack guard
 
@@ -205,6 +212,8 @@ Inside a tag, [parser.rs](parser.rs.md) adds ` (line L, column C)` to these.
 | `missing modifier name after '\|>'` | `{{$a\|>}}`, `{{$a\|>'x'}}`. |
 | `missing argument after ':' in \|><name>` | `{{$a\|>f:}}`, `{{$a\|>f::1}}`. |
 | `modifier <name> takes its arguments after a ':', as in \|><name>:1` | `{{$a\|>f(1)}}`. |
+| `unclosed '('` | A grouping `(` without its `)`: `{{(1 + 2}}`, `{{$x = [(1, 2]}}`. |
+| `')' without '('` / `']' without '['` | `{{1 + 2)}}`, `{{1]}}`. |
 | `unclosed '['` | `[` without a matching `]`. |
 | `bad float '<text>'` / `bad number '<text>'` | A number Rust can't read (rare). |
 | `number too large: '<text>' (the largest is about 1.8e308)` | A number beyond the float range, such as `1e400`. |

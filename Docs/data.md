@@ -12,7 +12,7 @@ tokenizer doesn't use this crate. Run its tests with `cargo test` in `/Applicati
 | `a.b.c` | The key `c` in `b` in `a`. Missing levels are created. Empty parts are skipped: `a..b` is `a.b`. |
 | `a[b][c]` | The same as `a.b.c`. |
 | `a[$k]` | The value of `k` in the same data as the key. When `k` isn't set, is null or is empty, the key is `""`, as in PHP. |
-| `a[]` | Append: the highest number among the keys, plus one. `a[b][]` and `a[][x]` work too. |
+| `a[]` | Append: the highest number among the keys, plus one, or `0` without a number, as in PHP. Named keys don't count, and `01` and `+7` are named keys. `a[b][]` and `a[][x]` work too. |
 
 `get`, `get_mut`, `has`, `delete` and `extract` take only the dotted form.
 

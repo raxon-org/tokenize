@@ -77,7 +77,7 @@ pub(crate) fn compile_inner(source: &str) -> Result<Value, String> {
                 let mut m = format!("{e} (line {sl}, column {sc})");
                 // `{{'C:\'}} it's {{1}}`: the escaped quote kept the string open past `}}` until a later quote closed it
                 let inner: String = c[i + 2..end].iter().collect();
-                if let Some(q) = runaway_quote(&inner) {
+                if let Some(q) = runaway_quote(&inner, &info) {
                     m.push_str(&format!("; this tag runs on past a }}}}, as a backslash before {q} escaped the quote that should have ended a string: to end a string with a backslash, write two, as in {q}C:\\\\{q}"));
                 }
                 m
@@ -238,11 +238,12 @@ fn flush_text(
     push(out, l as usize, node);
 }
 
-/// Index of the `}}` that closes a tag, skipping quoted text.
 /// The quote of a string in the tag text `inner` that holds a backslash, that quote and `}}` (`'C:\'}} it's `): the tag
 /// ran on past a `}}` because the backslash escaped the quote meant to end the string. Strings are scanned as the tag
-/// reader does, so a string that is fine (`"a\'}}b"`, where `\'` does not escape the double quote) is not named.
-pub(crate) fn runaway_quote(inner: &str) -> Option<char> {
+/// reader does, so a string that is fine (`"a\'}}b"`, where `\'` does not escape the double quote) is not named. Nor is
+/// one where the tag could not have ended at that `}}`: in `foo("\"}}", ,1)` the part before it is not a whole tag.
+pub(crate) fn runaway_quote(inner: &str, info: &TagInfo) -> Option<char> {
+    let mut tries = 16; // each try reads the tag again: a limit keeps a tag with thousands of them fast
     let c: Vec<char> = inner.chars().collect();
     let mut quote: Option<char> = None;
     let mut j = 0;
@@ -254,7 +255,16 @@ pub(crate) fn runaway_quote(inner: &str) -> Option<char> {
                         && c.get(j + 2) == Some(&'}')
                         && c.get(j + 3) == Some(&'}')
                     {
-                        return Some(q);
+                        // the tag as it was meant: up to here, with the backslash written twice
+                        let mut meant = c[..=j].to_vec();
+                        meant.extend(['\\', q]);
+                        if parse_tag(&meant, info).is_ok() {
+                            return Some(q);
+                        }
+                        tries -= 1;
+                        if tries == 0 {
+                            return None;
+                        }
                     }
                     j += 1;
                 } else if c[j] == q {
@@ -328,6 +338,7 @@ fn unterminated_tag(c: &[char], i: usize, line: usize, col: usize) -> String {
     msg
 }
 
+/// Index of the `}}` that closes a tag, skipping quoted text.
 fn find_tag_end(c: &[char], mut j: usize) -> Option<usize> {
     let mut quote: Option<char> = None;
     while j < c.len() {
@@ -505,10 +516,13 @@ fn parse_tag(inner: &[char], info: &TagInfo) -> Result<Vec<(&'static str, Value)
             let op = if append { Some("[]=") } else { None };
             let op = op
                 .or_else(|| {
-                    ["++", "--", "??=", "+=", "-=", "**=", "*=", "/=", ".=", "%="]
-                        .iter()
-                        .find(|o| r.starts_with(**o))
-                        .copied()
+                    [
+                        "++", "--", "??=", "+=", "-=", "**=", "*=", "/=", ".=", "%=", "<<=", ">>=",
+                        "&=", "|=", "^=",
+                    ]
+                    .iter()
+                    .find(|o| r.starts_with(**o))
+                    .copied()
                 })
                 .or_else(|| {
                     if r.starts_with('=') && !r.starts_with("==") && !r.starts_with("=>") {

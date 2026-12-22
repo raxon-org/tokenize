@@ -72,7 +72,7 @@ The program is `tokenize`; the library crate is `raxon_tokenize`.
 
 ## Bug fixes compared to the original
 
-The tokenizer fixes these bugs of `raxon_rax -tokenize`. It also adds two
+The tokenizer fixes these bugs of `raxon_rax -tokenize`. It also adds four
 things, listed below the table. For all other input the JSON is byte-for-byte the same as the original's.
 
 | # | Input | Original `raxon_rax` | Now | Where |
@@ -86,11 +86,20 @@ things, listed below the table. For all other input the JSON is byte-for-byte th
 | 7 | `{{a. 1}}` | the word `a.`, the dot included | the word `a`, the symbol `.`, then `1`, the same rule as for variable names | [expr.rs](expr.rs.md#bare-word) |
 | 8 | Windows line endings (`\r\n`) | the `\r` counted in `length` and the columns | not counted, like the `\n`. The text still contains `\r\n` | [json-format.md](json-format.md#multi-line-ends-with-n) |
 | 9 | `{{foo (1)}}` (a space before `(`) | not a method: the word `foo` and the symbols `(`, `1`, `)` | the method `foo(1)`, except after a keyword such as `as` or `and` | [expr.rs](expr.rs.md#method) |
+| 10 | `{{$x = $a++ -1}}` | `$a` `++` and the number `-1`: the minus was lost | `$a` `++` `-` `1` | [expr.rs](expr.rs.md#number-int--float) |
+| 11 | `{{1. + 2}}`, `{{1.e3}}` | `1` and the text operator `.` | the floats `1.0` and `1000.0`, as in PHP | [expr.rs](expr.rs.md#number-int--float) |
+| 12 | `{{-2 ** 2}}` | the number `-2`, so 4 | `-` `2` `**` `2`, so -4, as in PHP | [expr.rs](expr.rs.md#number-int--float) |
+| 13 | `{{(1 + 2}}`, `{{1 + 2)}}`, `{{1]}}` | accepted | error `unclosed '('`, `')' without '('` or `']' without '['` | [expr.rs](expr.rs.md#symbol) |
+| 14 | `{{foo("\"}}", ,1)}}` | the error had a wrong hint about an escaped quote | the error without the hint | [parser.rs](parser.rs.md#errors) |
+| 15 | `{{(int) .5}}`, `{{$a and .5}}` | the text operator `.` and the number `5` | the number `0.5`, as in PHP | [expr.rs](expr.rs.md#number-int--float) |
 
 Added, where the original gives an expression of loose symbols:
 
 - **Assigning to an element**, `{{$data[$two] = 3}}`: a variable with an `index`. See [parser.rs](parser.rs.md#3-variable-castnameindex-operator-value).
 - **Modifiers**, `{{$a|>string.concat:'23'}}`: `modifier` tokens. See [expr.rs](expr.rs.md#modifier).
+- **Assigning with a bit operator**, `{{$a |= 1}}`, also `&=`, `^=`, `<<=` and `>>=`: a variable with that `operator`,
+  and one symbol inside an expression.
+- **One symbol for `<>`, `?->` and `...`**: these were `<` `>`, `?` `->` and three dots. See [expr.rs](expr.rs.md#symbol).
 
 Of the sample files in `Input/Rax`, only four come out different: `Input.rax` and `Require.rax` use Windows line
 endings (fix 8), `Array.rax` assigns to an element, and `Modifier.rax` uses modifiers.

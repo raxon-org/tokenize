@@ -142,7 +142,7 @@ How the kind is chosen is described in [parser.rs.md](parser.rs.md#how-a-tags-ki
 |---|---|
 | `is_assign` | `true` when there is an operator. |
 | `is_not` | `null` with no `!`; with one or more, `true` for an odd count and `false` for an even count. |
-| `operator` | `null`, or one of `=` `+=` `-=` `*=` `/=` `.=` `%=` `**=` `??=` `[]=` `++` `--`. |
+| `operator` | `null`, or one of `=` `+=` `-=` `*=` `/=` `.=` `%=` `**=` `??=` `&=` `\|=` `^=` `<<=` `>>=` `[]=` `++` `--`. |
 | `name` | The variable name without `$` (may contain dots: `request.method`). |
 | `index` | Only when assigning to an element (`$data[$two] = 3`): one `{string, array}` pair per `[…]`, outermost first. `string` is the text between the brackets, trimmed. |
 | `value` | Only when there is an assignment operator (not with `++` / `--`): a `{string, array}` pair. |

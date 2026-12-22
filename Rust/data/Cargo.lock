@@ -4,4 +4,4 @@ version = 4
 
 [[package]]
 name = "raxon_data"
-version = "0.1.3"
+version = "0.1.4"

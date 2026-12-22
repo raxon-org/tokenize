@@ -82,7 +82,7 @@ fn index_and_count() {
     assert_eq!(d.index("l"), 6);
     d.set("o.foo", 1);
     d.set("o.bar", 1);
-    assert_eq!(d.index("o"), 2);
+    assert_eq!(d.index("o"), 0); // named keys do not count, as in PHP
     assert_eq!(d.count("o"), 2);
     assert_eq!(d.count("missing"), 0);
 }
@@ -698,4 +698,35 @@ fn a_dot_in_a_bracket_key_separates_keys() {
     d.set("a[$k]", 1);
     d.set("a[x.z]", 2);
     assert_eq!(d.get("a").unwrap().to_json(false), r#"{"x":{"y":1,"z":2}}"#);
+}
+
+#[test]
+fn an_append_counts_only_plain_numbers() {
+    // what PHP 8.4 does with the same keys
+    for flat in [false, true] {
+        for (keys, want) in [
+            (&["x"][..], 0),
+            (&["5", "x"], 6),
+            (&["x", "5"], 6),
+            (&["01"], 0),
+            (&["007", "2"], 3),
+            (&["+7"], 0),
+            (&["-0"], 0),
+            (&["-5"], -4),
+            (&["-5", "0"], 1),
+            (&["99999999999999999999"], 0),
+        ] {
+            let mut d = Data::new();
+            d.do_not_nest_key(Some(flat));
+            for key in keys {
+                d.set(&format!("a.{key}"), "old");
+            }
+            assert_eq!(d.index("a"), want, "{keys:?}");
+            d.set("a[]", "new");
+            assert_eq!(d.get(&format!("a.{want}")), Some(&Value::from("new")));
+            for key in keys {
+                assert_eq!(d.get(&format!("a.{key}")), Some(&Value::from("old")));
+            }
+        }
+    }
 }

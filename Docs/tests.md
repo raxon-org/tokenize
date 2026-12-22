@@ -62,6 +62,7 @@ These run the built `tokenize` program.
 | `cli_limit_memory_sets_the_stack_size` | Every way to write a `-limit.memory=` size gives the same output; 1000 nested calls fail cleanly on 1 MB and work on 256 MB; missing, invalid, too small, too large and repeated sizes are errors. |
 | `cli_limit_nesting_sets_the_nesting_limit` | 1500 nested calls or arrays fail by default and work with `-limit.nesting=2000`; a lower limit works; a too small stack is still an error; missing, invalid, out of range and repeated numbers are errors. |
 | `cli_input_and_output_options` | `-input[]=` / `-output[]=` with several files; an output equal to the input; a count mismatch; unknown options (`-compakt`, `-compile`). |
+| `cli_writes_nothing_when_a_later_input_fails` | Two inputs, the second one broken: an error, and the first output file isn't written either. |
 
 ### Bug fixes (new)
 
@@ -83,6 +84,22 @@ nearby cases that already worked still do.
 | `a_word_does_not_end_in_a_dot` | `a. 1` is `a` `.` `1`; `a.b.c` and `html.target.create(1)` keep their dots. |
 | `windows_line_endings_are_not_counted_as_text` | `ab\r\ncd` keeps `\r\n` in the text but has the same `length` and columns as `ab\ncd`. |
 | `spaces_may_come_before_the_parenthesis_of_a_method` | `foo (1)`, `foreach ($list as $x)` and `1 + foo (2)` are methods; `$x as ($y)` and `true (1)` aren't; `and(2)` without a space still is. |
+| `a_method_name_is_a_whole_name` | `1(2)`, `.(1)` and `a.(1)` are expressions; `_f(1)` and `\Ns\f(1)` are methods. |
+| `a_marker_name_does_not_end_in_a_dot_or_backslash` | `{{a.}}`, `{{a\}}` and `{{a..b}}` aren't markers; `{{a.b}}` and `{{my-block.x}}` are. |
+| `hex_octal_and_binary_integers` | `0x1F`, `0XfF`, `0o17`, `0b101`, `-0x10` and `0xFF_FF` are ints; past int64 it is a float; `0x`, `0b12`, `0x1G` and `0o8` fail. |
+| `an_underscore_only_stands_between_digits` | `1_000`, `1.000_5` and `1_0.5e1_0` work; `1_`, `1__0`, `1_.5` and `1._5` fail. |
+| `a_negative_number_may_start_with_a_dot` | `-.5` and `.5` are floats; in `$a -.5` the `-` is still a subtraction. |
+| `a_leading_zero_makes_an_int_octal` | `0755` is 493, `-010` is -8, `0_17` is 15; past int64 it is a float; `0755.5` and `09e1` stay decimal; `089` fails. |
+| `a_minus_after_an_increment_subtracts` | `$a++ -1`, `$a++-1` and `$a-- -1` have a `-` symbol; `$b * -1` is still the number `-1`. |
+| `a_number_may_end_in_a_dot` | `1.` and `1.e3` are floats, also as a modifier argument; `1.'a'` and `1. $a` still join. |
+| `a_power_goes_before_a_minus_sign` | `-2 ** 2` starts with a `-` symbol; `(-2) ** 2` and `2 ** -1` keep the negative number. |
+| `bit_operators_can_assign` | `&=`, `\|=`, `^=`, `<<=`, `>>=` on a variable and an element, and as one symbol in an expression; `&`, `<<`, `<=`, `&&` stay the same. |
+| `unbalanced_parentheses_are_an_error` | A `(` too many, and a `)` or `]` too many; parentheses in a string don't count. |
+| `the_escaped_quote_hint_is_only_given_for_a_tag_that_runs_on` | No hint for `"\"}}"`; still a hint for `'C:\'}}`, also after a string that is fine; 20,000 such strings stay fast. |
+| `a_dot_and_digits_after_a_cast_or_a_word_is_a_number` | `(int) .5` and `$a and .5` hold the number `0.5`; after `(1)`, `($a)`, `('int')` or another word the dot still joins. |
+| `a_dot_after_a_number_that_ends_in_a_dot_joins` | `1. . 2` and `1..'x'` are `1.0`, a dot and a value. |
+| `a_long_number_is_read_in_linear_time` | 60,000 digits followed by 60,000 times `.1` give an error within 3 seconds. |
+| `not_equal_nullsafe_and_spread_are_one_symbol` | `<>`, `?->` and `...`; `?->` is part of a modifier's argument and doesn't start a ternary. |
 
 ## Comparing with the original compiler
 

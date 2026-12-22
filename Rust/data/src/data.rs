@@ -389,7 +389,8 @@ impl Data {
         }
     }
 
-    /// Next free index of the array/object at `attribute`: above every number among its keys, in whatever order they are.
+    /// Next free index of the array/object at `attribute`, as in PHP: one above the highest number among its keys, in
+    /// whatever order they are, or 0 without one. Named keys (`x`, and also `01` and `+7`) do not count.
     pub fn index(&self, attribute: &str) -> i64 {
         self.next_index(&segs(attribute)).unwrap_or(i64::MAX)
     }
@@ -415,11 +416,14 @@ impl Data {
                 );
             }
         }
-        keys.iter()
-            .try_fold(0i64, |index, key| match key.parse::<i64>() {
-                Ok(n) => n.checked_add(1).map(|next| index.max(next)),
-                Err(_) => index.checked_add(1),
-            })
+        let highest = keys
+            .iter()
+            .filter_map(|k| k.parse::<i64>().ok().filter(|n| n.to_string() == *k))
+            .max();
+        match highest {
+            Some(n) => n.checked_add(1),
+            None => Some(0),
+        }
     }
 
     pub fn count(&self, attribute: &str) -> usize {

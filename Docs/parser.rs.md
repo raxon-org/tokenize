@@ -13,7 +13,7 @@ each tag, and builds the result: an object keyed by line number. The inside of e
 | `compile_file_with(path: &str, options: &Options) -> Result<Value, String>` | 28 | `compile_file` with other limits. |
 | `compile(source: &str) -> Result<Value, String>` | 37 | Tokenizes `source` on a big-stack thread (see [stack.rs](stack.rs.md)) and returns the result. |
 | `compile_inner(source)` | 41 | *(crate-internal)* The actual work, on the current thread. |
-| `runaway_quote(inner)` | 245 | *(crate-internal)* Detects `'C:\'}}`-style mistakes, to explain an error better. |
+| `runaway_quote(inner, info)` | 245 | *(crate-internal)* Detects `'C:\'}}`-style mistakes, to explain an error better. Only when the tag would be right with the backslash written twice, so a string such as `"\"}}"` doesn't cause the hint. |
 
 ## How the source is read
 
@@ -40,7 +40,7 @@ marker node. A literal block can't contain `{{/literal}}` itself.
 
 ## How a tag's kind is chosen
 
-The text between `{{` and `}}` is trimmed. Then `parse_tag` (line 355) tries these in order. The **first** that
+The text between `{{` and `}}` is trimmed. Then `parse_tag` (line 366) tries these in order. The **first** that
 fits wins:
 
 ### 1. Marker: `{{name}}` or `{{/name}}`
@@ -77,6 +77,7 @@ Result key: `"method"` with `name` and `argument`.
 $name      the variable; a "." is part of the name when a name character follows it: $a.b.c, $a.0
 [index]    zero or more, only with an operator: the element to assign to: $a[$k], $a['x'][0]
 operator   optional, one of:  =  +=  -=  *=  /=  .=  %=  **=  ??=  []=  ++  --
+           &=  |=  ^=  <<=  >>=
 value      required after an assignment operator; not allowed after ++ / -- / no operator
 ```
 
@@ -125,6 +126,6 @@ Errors from inside a tag get ` (line L, column C)` added, which is where the tag
 | `find_literal_end(c, j)` | 146 | Where the next `{{/literal}}` starts. |
 | `push(out, line, node)` | 169 | Adds a node to the array of its line. |
 | `flush_text(...)` | 176 | Turns the collected text into a single- or multi-line text node. |
-| `unterminated_tag(...)` | 278 | Builds the "unterminated tag / string" message. |
-| `find_tag_end(c, j)` | 331 | Index of the `}}` that closes a tag, skipping quoted strings. |
-| `parse_tag(inner, info)` | 355 | Picks marker / method / variable / expression and builds that node. |
+| `unterminated_tag(...)` | 288 | Builds the "unterminated tag / string" message. |
+| `find_tag_end(c, j)` | 342 | Index of the `}}` that closes a tag, skipping quoted strings. |
+| `parse_tag(inner, info)` | 366 | Picks marker / method / variable / expression and builds that node. |
