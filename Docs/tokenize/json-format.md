@@ -86,6 +86,33 @@ Every tag node starts with these position keys, followed by **one** key that say
 
 How the kind is chosen is described in [parser.rs.md](parser.rs.md#how-a-tags-kind-is-chosen).
 
+### Statements in `{{code}} … {{/code}}`
+
+`{{code}}` and `{{/code}}` are markers. Each statement between them is a node with the same keys as a tag, and with `"is_code": true`
+after `column`. Its kind is that of the tag that does the same:
+
+| Statement | Node |
+|---|---|
+| `if ($a) {`, `while (…) {`, `for (…) {`, `foreach (…) {` | `method` |
+| `else if (…) {`, `elseif (…) {` | `method` with the name `elseif` |
+| `else {`, `break;`, `continue;`, `return;` | `marker` |
+| the `}` that ends an `if`, `while`, … | `marker` with `is_close`: `true` and the name `if`, `while`, … |
+| `echo $a, 'b';`, `print $a;` | `method` with the name `echo` or `print`, and the values as arguments |
+| any other, such as `$a = 1;`, `f($a);`, `return $a;` | as the tag `{{$a = 1}}`, `{{f($a)}}`, `{{return $a}}` |
+
+`tag` is the text of the statement as written, with its `;` or `{`. White space and comments between statements give no nodes.
+
+```json
+{
+    "tag": "echo $a;",
+    "line": 2,
+    "length": 8,
+    "column": { "start": 1, "end": 9 },
+    "is_code": true,
+    "method": { "name": "echo", "argument": [ { "string": " $a", "array": [ tokens… ] } ] }
+}
+```
+
 ### `marker`: `{{RAX}}`, `{{/if}}`
 
 ```json

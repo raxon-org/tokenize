@@ -48,6 +48,7 @@ All commands and options are described in [main.rs.md](main.rs.md).
 | `src/main.rs` | [main.rs.md](main.rs.md) | The `tokenize` program: **all commands, options, exit codes and errors** |
 | `src/lib.rs` | [lib.rs.md](lib.rs.md) | The library entry point: what you can use from Rust |
 | `src/parser.rs` | [parser.rs.md](parser.rs.md) | Source → lines of text and tag nodes; how a tag's kind is chosen |
+| `src/code.rs` | [code.rs.md](code.rs.md) | The statements in `{{code}} … {{/code}}` |
 | `src/expr.rs` | [expr.rs.md](expr.rs.md) | The expression tokenizer: all token types, symbols, string escapes, nesting limit |
 | `src/value.rs` | [value.rs.md](value.rs.md) | The `Value` type and the JSON writer |
 | `src/stack.rs` | [stack.rs.md](stack.rs.md) | The big-stack thread the tokenizer runs on |
@@ -65,6 +66,7 @@ crate is now in `Rust/data` (it was `Input/Rust/data`).
 |---|---|---|
 | `src/parser.rs` | `Input/Rust/rax/src/parser.rs` | import paths, and the bug fixes below |
 | `src/expr.rs` | `Input/Rust/rax/src/expr.rs` | import path, and the bug fixes below |
+| `src/code.rs` | — | new: [code blocks](code.rs.md) |
 | `src/value.rs` | `Rust/data/src/value.rs` | cut down to building values, reading them, and `to_json` |
 | `src/stack.rs` | `with_big_stack` / `with_stack` / `STACK_SIZE` from `Input/Rust/rax/src/interp.rs` | thread renamed `raxon-tokenizer` |
 | `src/main.rs` | the `-tokenize` half of `Input/Rust/rax/src/main.rs` | `run` / `-compile` and their options removed; the `-tokenize` option removed (the program is called `tokenize`) |
@@ -103,6 +105,8 @@ Added, where the original gives an expression of loose symbols:
   and one symbol inside an expression.
 - **One symbol for `<>`, `?->` and `...`**: these were `<` `>`, `?` `->` and three dots. See [expr.rs](expr.rs.md#symbol).
 - **Comments in a tag**, `{{$a = 1 /* x */}}`, also `//` and `#`: skipped. See [parser.rs](parser.rs.md#comments-in-a-tag).
+- **Code blocks**, `{{code}} … {{/code}}`: statements without `{{` and `}}`. In the original `{{code}}` was a marker like any other.
+  See [code.rs](code.rs.md).
 
 Of the sample files in `Input/Rax`, only four come out different: `Input.rax` and `Require.rax` use Windows line
 endings (fix 8), `Array.rax` assigns to an element, and `Modifier.rax` uses modifiers.

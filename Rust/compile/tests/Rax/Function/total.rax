@@ -1,7 +1,9 @@
-{{function($list)}}
-{{$sum = 0}}
-{{foreach($list as $item)}}
-{{$sum += $item}}
-{{/foreach}}
-{{return $sum}}
-{{/function}}
+{{code}}
+function($list): int|float {
+    $sum = 0;
+    foreach ($list as $item) {
+        $sum += $item;
+    }
+    return $sum;
+}
+{{/code}}

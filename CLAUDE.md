@@ -45,6 +45,8 @@ cargo build --release --offline --target aarch64-unknown-linux-musl
 - **`parser.rs`** splits the source into text and tag nodes, keyed by line number. `parse_tag` tries the kinds in a fixed
   order: marker (`{{/if}}`), method (the whole tag is one call), variable (`$name[index]… operator value`), and
   otherwise expression. A tag that doesn't fit a kind exactly falls through to expression without an error.
+- **`code.rs`** reads `{{code}} … {{/code}}`: PHP-like statements, each made into the node of the tag that does the same, with `is_code`.
+  In such a node `interp.rs` only lets `echo` and `print` print.
 - **`expr.rs`** turns tag contents into a mostly flat token list: grouping parentheses are plain symbols. Only arrays, method
   arguments and modifier (`|>name:arg`) arguments nest, by calling `tokenize` again through `value_of`.
 - **Nesting is guarded twice**: a per-thread depth limit (`-limit.nesting=`, default 1024) and a stack guard

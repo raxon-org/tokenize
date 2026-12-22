@@ -5,11 +5,11 @@ tests/
 ├── errors_test.rs    errors, limits and the command line (133 tests)
 ├── interp_test.rs    the results of templates (58)
 ├── search_test.rs    binary search (15)
-├── new_test.rs       what the original couldn't do (10)
+├── new_test.rs       what the original couldn't do (19)
 └── Rax/              sample templates, copied from Input/Rax
 ```
 
-Together 216 tests. The first three files are the tests of the original compiler, without those that only tested the tokenizer: these are
+Together 225 tests. The first three files are the tests of the original compiler, without those that only tested the tokenizer: these are
 in [`Rust/tokenize`](../tokenize/tests.md).
 
 ## Running
@@ -71,8 +71,17 @@ Run these also after a change in `Rust/tokenize` or `Rust/data`.
 | `a_modifier_calls_a_function_with_the_value_before_it` | `|>` with arguments, in a row, with a function file, and its place among the operators. |
 | `external_functions` | The files in `Function/`; `debug` writes the same as the JSON writer; without their folder they are unknown. |
 | `return_with_a_value_in_parentheses` | `{{return ($a) . 'b'}}` and the like. |
+| `a_function_has_a_return_type` | Every return type with values that fit and that don't, printed text, and types that aren't written right. |
+| `a_function_can_have_argument_types` | Every argument type with values that fit and that don't, defaults, `$arguments`, and types that aren't written right. |
+| `foreach_gives_whole_number_keys_as_int` | The type of the keys of an array with keys, as in PHP. |
+| `stray_tags_and_functions_name_their_line` | `{{else}}`, `{{/if}}`, `{{elseif}}` and `function` in a wrong place. |
+| `a_function_file_holds_one_function` | A second function in a file is an error with its line, in tags and code blocks; text and comments around one function are fine. |
+| `a_void_function_prints_in_a_code_block` | What a `void` function prints, in a tag and a code block, also after `return`. |
 | `bit_operators` | `&` `\|` `^` `<<` `>>` `~`, their assignments and their order. |
 | `the_newer_tokenizer` | `<>`, `-2 ** 2`, comments, and `??=` that doesn't run its right side. |
 | `compiled_json_of_the_newer_tokenizer_runs` | The new syntax, by way of JSON text. |
 | `a_line_with_only_comments_is_removed` | Comment lines, also in blocks, with Windows line ends and from compiled JSON; other empty lines stay. |
+| `a_code_block_runs_statements` | Every statement in `{{code}}`, comments, what prints and what doesn't, and between tags. |
+| `errors_in_a_code_block` | Errors name the right line, a missing `;` gets a hint, and very deep nesting is an error. |
+| `a_function_file_can_be_a_code_block` | A whole file as a code block, and a code block inside `{{function}}`. |
 | `the_literal_tags_can_be_printed` | The three ways to print `{{/literal}}`. |

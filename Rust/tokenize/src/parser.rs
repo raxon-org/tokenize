@@ -1,4 +1,5 @@
 //! `.rax` source -> JSON structure (keyed by line number; each line holds tag and text nodes).
+use crate::code::{self, Place};
 use crate::expr::*;
 use crate::value::Value;
 
@@ -94,38 +95,31 @@ pub(crate) fn compile_inner(source: &str) -> Result<Value, String> {
                 }
                 m
             })?;
-            let line_v = if line == sl {
-                Value::Int(sl as i64)
-            } else {
-                obj(vec![
-                    ("start", (sl as i64).into()),
-                    ("end", (line as i64).into()),
-                ])
+            let opens = |name: &str| {
+                kind.iter().any(|(k, v)| {
+                    *k == "marker"
+                        && v.get_path(&["name"]).and_then(|n| n.as_str()) == Some(name)
+                        && v.get_path(&["is_close"]).and_then(|b| b.as_bool()) == Some(false)
+                })
             };
-            let mut items = vec![
-                ("tag", Value::from(tag)),
-                ("line", line_v),
-                ("length", (info.length as i64).into()),
-                (
-                    "column",
-                    obj(vec![
-                        ("start", (sc as i64).into()),
-                        ("end", (col as i64).into()),
-                    ]),
-                ),
-            ];
-            let opens_literal = kind.iter().any(|(k, v)| {
-                *k == "marker"
-                    && v.get_path(&["name"]).and_then(|n| n.as_str()) == Some("literal")
-                    && v.get_path(&["is_close"]).and_then(|b| b.as_bool()) == Some(false)
-            });
-            items.extend(kind);
-            push(&mut out, sl, obj(items));
+            let (opens_literal, opens_code) = (opens("literal"), opens("code"));
+            push(&mut out, sl, tag_node(info, line, false, kind));
             i = end + 2;
             if opens_literal {
-                literal_end = Some(find_literal_end(&c, i).ok_or_else(|| {
+                literal_end = Some(find_close_tag(&c, i, "literal").ok_or_else(|| {
                     format!("{{{{literal}}}} without {{{{/literal}}}} (line {sl}, column {sc})")
                 })?);
+            }
+            if opens_code {
+                let place = |line, col| Place { pos: 0, line, col };
+                let from = place(line, col);
+                let clean = code::without_comments(&c[i..], place(sl, sc), from)?;
+                for (l, node) in code::nodes(&c[i..], &clean, from)? {
+                    push(&mut out, l, node);
+                }
+                // the `{{/code}}` itself is a tag like any other
+                let end = from.forward(&c[i..], clean.len());
+                (i, line, col) = (i + end.pos, end.line, end.col);
             }
             continue;
         }
@@ -153,29 +147,81 @@ pub(crate) fn compile_inner(source: &str) -> Result<Value, String> {
     )))
 }
 
-/// Where the first `{{/literal}}` at or after `j` starts (spaces allowed inside the braces, as in any tag). Everything
-/// before it is text, so a literal block cannot hold `{{/literal}}` itself (print it with `{{'{{/literal}}'}}`).
-fn find_literal_end(c: &[char], mut j: usize) -> Option<usize> {
-    let close: Vec<char> = "/literal".chars().collect();
-    while j + 1 < c.len() {
-        if c[j] == '{' && c[j + 1] == '{' {
-            let mut k = j + 2;
-            while k < c.len() && c[k].is_whitespace() {
+/// The node of a tag, or of a statement in a code block (`is_code`): its position and then its kind. `last` is the line
+/// where it ends.
+pub(crate) fn tag_node(
+    info: TagInfo,
+    last: usize,
+    is_code: bool,
+    kind: Vec<(&'static str, Value)>,
+) -> Value {
+    let line = if last == info.line {
+        Value::Int(last as i64)
+    } else {
+        obj(vec![
+            ("start", (info.line as i64).into()),
+            ("end", (last as i64).into()),
+        ])
+    };
+    let mut items = vec![
+        ("tag", Value::from(info.tag)),
+        ("line", line),
+        ("length", (info.length as i64).into()),
+        (
+            "column",
+            obj(vec![
+                ("start", (info.start as i64).into()),
+                ("end", (info.end as i64).into()),
+            ]),
+        ),
+    ];
+    if is_code {
+        items.push(("is_code", true.into()));
+    }
+    items.extend(kind);
+    obj(items)
+}
+
+/// Where the first `{{/name}}` at or after `j` starts. Everything before it is text in a literal block, so that cannot
+/// hold `{{/literal}}` itself (print it with `{{'{{/literal}}'}}`).
+pub(crate) fn find_close_tag(c: &[char], j: usize, name: &str) -> Option<usize> {
+    (j..c.len()).find(|&j| is_close_tag(c, j, name))
+}
+
+/// Whether `{{/name}}` is at `j`. Spaces and comments are allowed inside the braces, as in any tag, but a comment with
+/// `{{` in it is not: that keeps the search linear in a block with many unfinished ones.
+pub(crate) fn is_close_tag(c: &[char], j: usize, name: &str) -> bool {
+    if c[j] != '{' || c.get(j + 1) != Some(&'{') {
+        return false;
+    }
+    let skip_space = |mut k: usize| {
+        while let Some(x) = c.get(k) {
+            if x.is_whitespace() {
                 k += 1;
+                continue;
             }
-            if c.get(k..k + close.len()) == Some(&close[..]) {
-                k += close.len();
-                while k < c.len() && c[k].is_whitespace() {
-                    k += 1;
-                }
-                if c.get(k) == Some(&'}') && c.get(k + 1) == Some(&'}') {
-                    return Some(j);
-                }
+            if !matches!(x, '/' | '#') || (*x == '/' && !matches!(c.get(k + 1), Some('/' | '*'))) {
+                break;
+            }
+            let next = (k..c.len())
+                .find(|&n| c[n] == '{' && c.get(n + 1) == Some(&'{'))
+                .unwrap_or(c.len());
+            match comment_end(&c[..next], k) {
+                Some(Some(end)) => k = end,
+                _ => break,
             }
         }
-        j += 1;
+        k
+    };
+    let mut k = skip_space(j + 2);
+    for x in "/".chars().chain(name.chars()) {
+        if c.get(k) != Some(&x) {
+            return false;
+        }
+        k += 1;
     }
-    None
+    let k = skip_space(k);
+    c.get(k) == Some(&'}') && c.get(k + 1) == Some(&'}')
 }
 
 /// Whether a comment starts at `j` (outside a string), and where it ends, as in PHP: `/* ... */`, or `//` and `#` up to
@@ -454,7 +500,10 @@ fn find_tag_end(c: &[char], mut j: usize) -> Option<usize> {
     None
 }
 
-fn parse_tag(inner: &[char], info: &TagInfo) -> Result<Vec<(&'static str, Value)>, String> {
+pub(crate) fn parse_tag(
+    inner: &[char],
+    info: &TagInfo,
+) -> Result<Vec<(&'static str, Value)>, String> {
     let s: String = inner.iter().collect();
     let t = s.trim();
     let tc: Vec<char> = t.chars().collect();

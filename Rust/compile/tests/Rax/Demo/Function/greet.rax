@@ -1,3 +1,5 @@
-{{function($name, $greeting = 'Hello')}}
-{{return $greeting + ', ' + $name + '!'}}
-{{/function}}
+{{code}}
+function($name, $greeting = 'Hello'): string {
+    return $greeting + ', ' + $name + '!';
+}
+{{/code}}

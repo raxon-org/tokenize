@@ -8,14 +8,14 @@ each tag, and builds the result: an object keyed by line number. The inside of e
 
 | Function | Line | Description |
 |---|---|---|
-| `compile_file(path: &str) -> Result<Value, String>` | 5 | Reads the file (UTF-8) and tokenizes it on a thread with the default stack. A read error becomes `"<path>: <system error>"`. |
-| `struct Options` | 11 | The limits: `stack_size` in bytes (`-limit.memory=`) and `nesting` (`-limit.nesting=`). `Options::default()` gives the defaults. |
-| `compile_file_with(path: &str, options: &Options) -> Result<Value, String>` | 28 | `compile_file` with other limits. |
-| `compile(source: &str) -> Result<Value, String>` | 37 | Tokenizes `source` on a big-stack thread (see [stack.rs](stack.rs.md)) and returns the result. |
-| `compile_inner(source)` | 47 | *(crate-internal)* The actual work, on the current thread. |
-| `compile_here(source)` | 43 | Tokenizes `source` on the current thread, for a program such as [`compile`](../compile/README.md) that has a thread with a stack guard of its own. |
-| `runaway_quote_in(tag)` | 349 | `runaway_quote` for a whole tag, for errors that are found after tokenizing. |
-| `runaway_quote(inner, info)` | 307 | *(crate-internal)* Detects `'C:\'}}`-style mistakes, to explain an error better. Only when the tag would be right with the backslash written twice, so a string such as `"\"}}"` doesn't cause the hint. |
+| `compile_file(path: &str) -> Result<Value, String>` | 6 | Reads the file (UTF-8) and tokenizes it on a thread with the default stack. A read error becomes `"<path>: <system error>"`. |
+| `struct Options` | 12 | The limits: `stack_size` in bytes (`-limit.memory=`) and `nesting` (`-limit.nesting=`). `Options::default()` gives the defaults. |
+| `compile_file_with(path: &str, options: &Options) -> Result<Value, String>` | 29 | `compile_file` with other limits. |
+| `compile(source: &str) -> Result<Value, String>` | 38 | Tokenizes `source` on a big-stack thread (see [stack.rs](stack.rs.md)) and returns the result. |
+| `compile_inner(source)` | 48 | *(crate-internal)* The actual work, on the current thread. |
+| `compile_here(source)` | 44 | Tokenizes `source` on the current thread, for a program such as [`compile`](../compile/README.md) that has a thread with a stack guard of its own. |
+| `runaway_quote_in(tag)` | 395 | `runaway_quote` for a whole tag, for errors that are found after tokenizing. |
+| `runaway_quote(inner, info)` | 353 | *(crate-internal)* Detects `'C:\'}}`-style mistakes, to explain an error better. Only when the tag would be right with the backslash written twice, so a string such as `"\"}}"` doesn't cause the hint. |
 
 ## How the source is read
 
@@ -48,12 +48,16 @@ Comments are skipped, as in PHP: `/* … */`, and `//` or `#` up to the end of t
 ### `{{literal}} … {{/literal}}`
 
 After a `{{literal}}` marker, everything up to the next `{{/literal}}` is plain text, even if it contains `{{`.
-Spaces are allowed inside the closing tag's braces (`{{ /literal }}`). The closing tag itself becomes a normal
+Spaces and comments are allowed inside the closing tag's braces (`{{ /literal /* x */ }}`), but no comment with `{{` in it. The closing tag itself becomes a normal
 marker node. A literal block can't contain `{{/literal}}` itself.
+
+### `{{code}} … {{/code}}`
+
+After a `{{code}}` marker come statements instead of text, up to the `{{/code}}`. [code.rs](code.rs.md) makes a node of each one.
 
 ## How a tag's kind is chosen
 
-The text between `{{` and `}}` is trimmed. Then `parse_tag` (line 457) tries these in order. The **first** that
+The text between `{{` and `}}` is trimmed. Then `parse_tag` (line 489) tries these in order. The **first** that
 fits wins:
 
 ### 1. Marker: `{{name}}` or `{{/name}}`
@@ -128,6 +132,7 @@ Errors from inside a tag get ` (line L, column C)` added, which is where the tag
 | `empty tag (line L, column C)` | `{{}}` or `{{   }}`. |
 | `…; this tag runs on past a }}, as a backslash before ' escaped the quote that should have ended a string: …` | Added to a tag error when `'C:\'}}` swallowed the real end of the tag. |
 | `{{literal}} without {{/literal}} (line L, column C)` | A literal block that is never closed. |
+| any [code.rs error](code.rs.md#errors) | A problem in a code block. |
 | `missing value after '<op>' (line L, column C)` | An assignment with nothing after the operator: `{{$a = }}`, `{{$r[] =}}`. |
 | `invalid cast '(<text>)': a cast is a type name, as in (int) $a (line L, column C)` | `{{(1)$a}}`: something other than a type name in the cast's parentheses. |
 | `empty argument in <name>(...) (line L, column C)` | `{{f(1,,2)}}`, `{{f(,1)}}`. |
@@ -137,12 +142,14 @@ Errors from inside a tag get ` (line L, column C)` added, which is where the tag
 
 | Function | Line | What it does |
 |---|---|---|
-| `find_literal_end(c, j)` | 158 | Where the next `{{/literal}}` starts. |
-| `comment_end(c, j)` | 183 | Whether a comment starts at `j`, and where it ends. |
-| `line_comment_end(c, j)` | 196 | Where a `//` or `#` comment ends. |
-| `without_comments(inner)` | 203 | The inside of a tag with a space for each comment. |
-| `push(out, line, node)` | 231 | Adds a node to the array of its line. |
-| `flush_text(...)` | 238 | Turns the collected text into a single- or multi-line text node. |
-| `unterminated_tag(...)` | 365 | Builds the "unterminated tag / string" message. |
-| `find_tag_end(c, j)` | 429 | Index of the `}}` that closes a tag, skipping quoted strings and comments. |
-| `parse_tag(inner, info)` | 457 | Picks marker / method / variable / expression and builds that node. |
+| `tag_node(info, last, is_code, kind)` | 152 | The node of a tag or statement: its position and its kind. |
+| `find_close_tag(c, j, name)` | 187 | Where the next `{{/name}}` starts. |
+| `is_close_tag(c, j, name)` | 193 | Whether `{{/name}}` is at `j`. |
+| `comment_end(c, j)` | 229 | Whether a comment starts at `j`, and where it ends. |
+| `line_comment_end(c, j)` | 242 | Where a `//` or `#` comment ends. |
+| `without_comments(inner)` | 249 | The inside of a tag with a space for each comment. |
+| `push(out, line, node)` | 277 | Adds a node to the array of its line. |
+| `flush_text(...)` | 284 | Turns the collected text into a single- or multi-line text node. |
+| `unterminated_tag(...)` | 411 | Builds the "unterminated tag / string" message. |
+| `find_tag_end(c, j)` | 475 | Index of the `}}` that closes a tag, skipping quoted strings and comments. |
+| `parse_tag(inner, info)` | 503 | Picks marker / method / variable / expression and builds that node. |

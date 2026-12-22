@@ -1,6 +1,8 @@
-{{function($a, $b)}}
-{{if($a > $b)}}
-{{return $a}}
-{{/if}}
-{{return $b}}
-{{/function}}
+{{code}}
+function($a, $b): int|float {
+    if ($a > $b) {
+        return $a;
+    }
+    return $b;
+}
+{{/code}}

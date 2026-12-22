@@ -9,6 +9,7 @@ modules and re-exports the main functions. It forbids `unsafe` code in the whole
 |---|---|---|
 | `expr` | yes | [expr.rs.md](expr.rs.md) |
 | `parser` | yes | [parser.rs.md](parser.rs.md) |
+| `code` | no (internal) | [code.rs.md](code.rs.md) |
 | `value` | yes | [value.rs.md](value.rs.md) |
 | `stack` | no (internal) | [stack.rs.md](stack.rs.md) |
 

@@ -75,19 +75,24 @@ New:
 - Items in [brackets](template.md#items-in-brackets): `$a[$k]`, `$a[$k]['x'] = 1` and `$a['x'][] = 1`. The original only had `$a.x`
   and `$a[] = 1`.
 - [Modifiers](template.md#modifiers): `$a|>name:1`.
+- [Code blocks](template.md#code-blocks): `{{code}} … {{/code}}` with statements as in PHP, `echo` and `print`.
 - The operators `&` `|` `^` `<<` `>>` `~`, with `&=` `|=` `^=` `<<=` `>>=`, and `<>`.
 - What the newer tokenizer can do, such as comments in tags: see
   [its list](../tokenize/README.md#bug-fixes-compared-to-the-original).
+- [Argument types](functions.md#argument-types): `{{function(string $a, ?int $b = null): string}}`.
 
 Changed:
 
 - `$a ??= f()` doesn't call `f` when `$a` has a value, as in PHP.
+- Every function file needs a [return type](functions.md#return-types): `{{function($a)}}` becomes `{{function($a): string}}`.
 - `trim` is an [external function](functions.md#external-functions) instead of a built-in one.
 - `1e400` is an error instead of infinity, and an unclosed `(` is found before anything runs.
 - The words `-compile`, `run` and `-tokenize` are gone from the command line.
 - Without an input the exit code is 2 instead of 1.
 - A line with only a [comment](template.md#printing) is removed, like a line with only an assignment.
 - `{{return($a)}}`, without a space, works.
+- The key of `foreach` is an int when it is a whole number, also in an array with other keys: it was a text, so `$k + 1` gave `51`.
+- A second function in a function file is an error; it was ignored.
 
 ## Known differences from PHP
 

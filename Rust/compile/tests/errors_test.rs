@@ -228,7 +228,7 @@ fn loop_terminator_errors() {
         "foreach without {{/foreach}} (line 1)",
     );
     has(
-        run_err("{{function($a)}}x"),
+        run_err("{{function($a): mixed}}x"),
         "function without {{/function}} (line 1)",
     );
     has(
@@ -476,7 +476,7 @@ fn foreach_needs_collection() {
 #[test]
 fn function_tag_outside_function_file() {
     has(
-        run_err("{{function($a)}}{{/function}}"),
+        run_err("{{function($a): mixed}}{{/function}}"),
         "function() can only be used in its own function file",
     );
 }
@@ -545,30 +545,33 @@ fn function_file_errors() {
         &[
             (
                 "Function/add.rax",
-                "{{function($a, $b)}}{{return $a + $b}}{{/function}}",
+                "{{function($a, $b): mixed}}{{return $a + $b}}{{/function}}",
             ),
             ("Function/empty.rax", "just text"),
             (
                 "Function/broken.rax",
-                "{{function($a)}}{{return $a +}}{{/function}}",
+                "{{function($a): mixed}}{{return $a +}}{{/function}}",
             ),
             (
                 "Function/badtag.rax",
-                "{{function($a)}}{{return 'x}}{{/function}}",
+                "{{function($a): mixed}}{{return 'x}}{{/function}}",
             ),
             (
                 "Function/boom.rax",
-                "{{function($a)}}{{return 1 / $a}}{{/function}}",
+                "{{function($a): mixed}}{{return 1 / $a}}{{/function}}",
             ),
             (
                 "Function/defaulterr.rax",
-                "{{function($a = 1 / 0)}}{{return $a}}{{/function}}",
+                "{{function($a = 1 / 0): mixed}}{{return $a}}{{/function}}",
             ),
             (
                 "Function/deep.rax",
-                "{{function($n)}}{{return deep($n + 1)}}{{/function}}",
+                "{{function($n): mixed}}{{return deep($n + 1)}}{{/function}}",
             ),
-            ("Function/unclosed.rax", "{{function($a)}}{{return $a}}"),
+            (
+                "Function/unclosed.rax",
+                "{{function($a): mixed}}{{return $a}}",
+            ),
         ],
     );
     let mut i = Interpreter::new();
@@ -625,7 +628,7 @@ fn block_call_errors() {
         "blocks",
         &[(
             "Function/wrap.rax",
-            "{{function($x)}}{{return $content . $x}}{{/function}}",
+            "{{function($x): mixed}}{{return $content . $x}}{{/function}}",
         )],
     );
     let mut i = Interpreter::new();
@@ -896,7 +899,7 @@ fn parens(n: usize) -> String {
 #[test]
 fn call_depth_limit_is_4096() {
     let d = tmp("depth", &[("Function/rec.rax",
-        "{{function($n)}}\n{{if($n > 0)}}\n{{return rec($n - 1)}}\n{{/if}}\n{{return 'done'}}\n{{/function}}")]);
+        "{{function($n): mixed}}\n{{if($n > 0)}}\n{{return rec($n - 1)}}\n{{/if}}\n{{return 'done'}}\n{{/function}}")]);
     let mut i = Interpreter::new();
     i.base_dir = d;
     assert_eq!(i.run_source("{{rec(0)}}").unwrap(), "done");
@@ -916,15 +919,15 @@ fn error_frames_list_only_the_innermost_five() {
         &[
             (
                 "Function/a.rax",
-                "{{function()}}{{return b()}}{{/function}}",
+                "{{function(): mixed}}{{return b()}}{{/function}}",
             ),
             (
                 "Function/b.rax",
-                "{{function()}}{{return c()}}{{/function}}",
+                "{{function(): mixed}}{{return c()}}{{/function}}",
             ),
             (
                 "Function/c.rax",
-                "{{function()}}{{return 1 / 0}}{{/function}}",
+                "{{function(): mixed}}{{return 1 / 0}}{{/function}}",
             ),
         ],
     );
@@ -1174,7 +1177,7 @@ fn interpreter_stack_size_field() {
 #[test]
 fn cli_stack_size_flag() {
     let d = tmp("cli_stack", &[("a.rax", "hi {{1 + 2}}"), ("Function/rec.rax",
-        "{{function($n)}}{{if($n > 0)}}{{return rec($n - 1)}}{{/if}}{{return 'done'}}{{/function}}"), ("r.rax", "{{rec(30)}}")]);
+        "{{function($n): mixed}}{{if($n > 0)}}{{return rec($n - 1)}}{{/if}}{{return 'done'}}{{/function}}"), ("r.rax", "{{rec(30)}}")]);
     let p = |f: &str| d.join(f).to_string_lossy().to_string();
     for flags in [
         vec!["-limit.stack.size=64M"],
@@ -1280,7 +1283,7 @@ fn with_limit(limit: &str) -> Interpreter {
 }
 
 const REC: &str =
-    "{{function($n)}}{{if($n > 0)}}{{return rec($n - 1)}}{{/if}}{{return 'done'}}{{/function}}";
+    "{{function($n): mixed}}{{if($n > 0)}}{{return rec($n - 1)}}{{/if}}{{return 'done'}}{{/function}}";
 
 #[test]
 fn config_limit_call_depth() {
@@ -1688,7 +1691,7 @@ fn cli_functions_and_set_options() {
             ("main.rax", "{{shout($x)}}"),
             (
                 "lib/shout.rax",
-                "{{function($a)}}{{return upper($a)}}{{/function}}",
+                "{{function($a): mixed}}{{return upper($a)}}{{/function}}",
             ),
         ],
     );
@@ -1721,7 +1724,7 @@ fn cli_compile_executes_to_stdout_or_into_a_file() {
             ("main.rax", "{{shout($x)}}"),
             (
                 "lib/shout.rax",
-                "{{function($a)}}{{return upper($a)}}{{/function}}",
+                "{{function($a): mixed}}{{return upper($a)}}{{/function}}",
             ),
         ],
     );
@@ -2326,15 +2329,15 @@ fn functions_and_set_use_the_equals_form() {
             ("main.rax", "{{up($a)}}|{{low($a)}}|{{$user.name}}|{{$eq}}"),
             (
                 "one/up.rax",
-                "{{function($s)}}{{return upper($s)}}{{/function}}",
+                "{{function($s): mixed}}{{return upper($s)}}{{/function}}",
             ),
             (
                 "two/low.rax",
-                "{{function($s)}}{{return lower($s)}}{{/function}}",
+                "{{function($s): mixed}}{{return lower($s)}}{{/function}}",
             ),
             (
                 "two/up.rax",
-                "{{function($s)}}{{return 'shadowed'}}{{/function}}",
+                "{{function($s): mixed}}{{return 'shadowed'}}{{/function}}",
             ),
         ],
     );
@@ -3129,8 +3132,8 @@ fn break_and_continue_outside_a_loop() {
         "{{continue}} can only be used inside while, for or foreach (line 2)",
     );
     let d = tmp("break_fn", &[
-        ("Function/f.rax", "{{function()}}{{break}}{{/function}}"),
-        ("Function/g.rax", "{{function()}}{{foreach([1, 2, 3] as $v)}}{{if($v == 2)}}{{break}}{{/if}}{{$v}}{{/foreach}}{{/function}}"),
+        ("Function/f.rax", "{{function(): mixed}}{{break}}{{/function}}"),
+        ("Function/g.rax", "{{function(): mixed}}{{foreach([1, 2, 3] as $v)}}{{if($v == 2)}}{{break}}{{/if}}{{$v}}{{/foreach}}{{/function}}"),
         ("a.rax", "{{f()}}"),
         ("b.rax", "{{g()}}"),
     ]);
@@ -3197,9 +3200,15 @@ fn a_reused_interpreter_loads_functions_from_the_new_directory() {
     let d = tmp(
         "reuse_dirs",
         &[
-            ("one/Function/f.rax", "{{function()}}one{{/function}}"),
+            (
+                "one/Function/f.rax",
+                "{{function(): mixed}}one{{/function}}",
+            ),
             ("one/a.rax", "{{f()}}"),
-            ("two/Function/f.rax", "{{function()}}two{{/function}}"),
+            (
+                "two/Function/f.rax",
+                "{{function(): mixed}}two{{/function}}",
+            ),
             ("two/a.rax", "{{f()}}"),
         ],
     );
@@ -3605,7 +3614,7 @@ fn append_and_function_tag_errors() {
         "{{function cmp($a)}}{{/function}}",
         "{{function cmp()}}x{{/function}}",
     ] {
-        has(run_err(src), "a function has no name in its tag: write {{function($a, $b)}} in its own file, name.rax, and the file name is the function's name");
+        has(run_err(src), "a function has no name in its tag: write {{function($a, $b): string}} in its own file, name.rax, and the file name is the function's name");
     }
 }
 

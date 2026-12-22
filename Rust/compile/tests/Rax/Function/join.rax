@@ -1,13 +1,15 @@
-{{function($list, $separator = ', ')}}
-{{$out = ''}}
-{{$first = true}}
-{{foreach($list as $item)}}
-{{if($first)}}
-{{$out = $item . ''}}
-{{$first = false}}
-{{else}}
-{{$out = $out + $separator + $item}}
-{{/if}}
-{{/foreach}}
-{{return $out}}
-{{/function}}
+{{code}}
+function($list, $separator = ', '): string {
+    $out = '';
+    $first = true;
+    foreach ($list as $item) {
+        if ($first) {
+            $out = $item . '';
+            $first = false;
+        } else {
+            $out = $out + $separator + $item;
+        }
+    }
+    return $out;
+}
+{{/code}}

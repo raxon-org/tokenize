@@ -1,3 +1,5 @@
-{{function($label = 'info')}}
-{{return '[' + upper($label) + ': ' + $content + ']'}}
-{{/function}}
+{{code}}
+function($label = 'info'): string {
+    return '[' + upper($label) + ': ' + $content + ']';
+}
+{{/code}}

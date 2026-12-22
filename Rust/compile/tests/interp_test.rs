@@ -130,11 +130,11 @@ fn text_is_preserved() {
 #[test]
 fn functions_from_rax_files() {
     let d = tmp("fn", &[
-        ("add.rax", "{{function($a, $b = 10)}}{{return $a + $b}}{{/function}}"),
-        ("fact.rax", "{{function($n)}}{{if($n <= 1)}}{{return 1}}{{/if}}{{return $n * fact($n - 1)}}{{/function}}"),
-        ("shout.rax", "{{function($s)}}{{upper($s)}}!{{/function}}"),
-        ("html.tag.rax", "{{function($t)}}{{return '<' + $t + '>'}}{{/function}}"),
-        ("scope.rax", "{{function()}}{{$x = 99}}{{return $x}}{{/function}}"),
+        ("add.rax", "{{function($a, $b = 10): mixed}}{{return $a + $b}}{{/function}}"),
+        ("fact.rax", "{{function($n): mixed}}{{if($n <= 1)}}{{return 1}}{{/if}}{{return $n * fact($n - 1)}}{{/function}}"),
+        ("shout.rax", "{{function($s): mixed}}{{upper($s)}}!{{/function}}"),
+        ("html.tag.rax", "{{function($t): mixed}}{{return '<' + $t + '>'}}{{/function}}"),
+        ("scope.rax", "{{function(): mixed}}{{$x = 99}}{{return $x}}{{/function}}"),
         ("empty.rax", "no function here"),
     ]);
     let mut i = Interpreter::new();
@@ -158,7 +158,7 @@ fn default_function_dir_next_to_file() {
     std::fs::create_dir_all(d.join("Function")).unwrap();
     std::fs::write(
         d.join("Function/twice.rax"),
-        "{{function($n)}}{{return $n * 2}}{{/function}}",
+        "{{function($n): mixed}}{{return $n * 2}}{{/function}}",
     )
     .unwrap();
     assert_eq!(
@@ -240,7 +240,7 @@ fn errors_have_lines() {
     assert!(err("{{if(true)}}x").contains("without"));
     assert!(err("{{/if}}").contains("unexpected"));
     assert!(err("{{$i = 0}}{{while(true)}}{{$i++}}{{/while}}").contains("step limit"));
-    assert!(err("{{function($a)}}{{/function}}").contains("own function file"));
+    assert!(err("{{function($a): mixed}}{{/function}}").contains("own function file"));
     assert!(err("{{'a' - 1}}").contains("not numeric"));
 }
 
@@ -250,7 +250,7 @@ fn recursion_limit() {
         "rec",
         &[(
             "loop.rax",
-            "{{function($n)}}{{return loop($n + 1)}}{{/function}}",
+            "{{function($n): mixed}}{{return loop($n + 1)}}{{/function}}",
         )],
     );
     let mut i = Interpreter::new();
@@ -283,7 +283,7 @@ fn demo_program() {
 
 #[test]
 fn block_call_passes_rendered_body_as_content() {
-    let d = tmp("block", &[("wrap.rax", "{{function($tag = 'div')}}{{return '<' + $tag + '>' + $content + '</' + $tag + '>'}}{{/function}}")]);
+    let d = tmp("block", &[("wrap.rax", "{{function($tag = 'div'): mixed}}{{return '<' + $tag + '>' + $content + '</' + $tag + '>'}}{{/function}}")]);
     let mut i = Interpreter::new();
     i.function_dirs.push(d);
     assert_eq!(
@@ -364,7 +364,7 @@ fn for_loops() {
 #[test]
 fn loops_inside_function_files_can_return() {
     let d = tmp("loops", &[
-        ("find.rax", "{{function($list, $want)}}{{foreach($list as $i => $v)}}{{if($v == $want)}}{{return $i}}{{/if}}{{/foreach}}{{return -1}}{{/function}}"),
+        ("find.rax", "{{function($list, $want): mixed}}{{foreach($list as $i => $v)}}{{if($v == $want)}}{{return $i}}{{/if}}{{/foreach}}{{return -1}}{{/function}}"),
     ]);
     let mut i = Interpreter::new();
     i.function_dirs.push(d);
@@ -406,8 +406,8 @@ fn with_blocks(i: &mut Interpreter, v: &str) {
 #[test]
 fn blocks_declared_in_config() {
     let d = tmp("blocks", &[
-        ("wrap.rax", "{{function($tag = 'div')}}{{return '<' + $tag + '>' + $content + '</' + $tag + '>'}}{{/function}}"),
-        ("html.bold.rax", "{{function()}}{{return '<b>' + $content + '</b>'}}{{/function}}"),
+        ("wrap.rax", "{{function($tag = 'div'): mixed}}{{return '<' + $tag + '>' + $content + '</' + $tag + '>'}}{{/function}}"),
+        ("html.bold.rax", "{{function(): mixed}}{{return '<b>' + $content + '</b>'}}{{/function}}"),
     ]);
     // list form: name == function; map form: name -> other function file
     let mut i = Interpreter::new();
@@ -538,7 +538,7 @@ fn a_function_cannot_change_the_callers_value() {
         "cow_fn",
         &[(
             "poke.rax",
-            "{{function($x)}}{{$x.0 = 'changed'}}{{return $x}}{{/function}}",
+            "{{function($x): mixed}}{{$x.0 = 'changed'}}{{return $x}}{{/function}}",
         )],
     );
     let mut i = Interpreter::new();

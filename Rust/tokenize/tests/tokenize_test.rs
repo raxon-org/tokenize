@@ -1434,3 +1434,196 @@ fn a_comment_without_an_end_is_an_error() {
     assert_eq!(ty_at(&v, &["1", "0", "text"]), "// a /* ");
     assert_eq!(ty_at(&v, &["1", "2", "text"]), "/* {{# x}}");
 }
+
+#[test]
+fn a_code_block_gives_the_nodes_of_tags() {
+    // without the positions and texts, the nodes are those of the same tags
+    fn kinds(source: &str) -> Vec<String> {
+        let v = compile(source).unwrap();
+        let mut out = vec![];
+        for (_, line) in v.entries() {
+            for (_, n) in line.entries() {
+                let marker = |key: &str| n.get_path(&["marker", key]).map(|x| x.to_json(false));
+                if marker("name").as_deref() == Some("\"code\"") {
+                    continue;
+                }
+                assert_eq!(
+                    n.get_path(&["is_code"]).is_some(),
+                    source.contains("{{code}}")
+                );
+                out.push(match marker("name") {
+                    Some(name) => format!("{name} {}", marker("is_close").unwrap()),
+                    None => {
+                        let (key, kind) = n.entries().into_iter().last().unwrap();
+                        assert!(["method", "variable", "expression"].contains(&&*key));
+                        format!("{key} {}", kind.to_json(false))
+                    }
+                });
+            }
+        }
+        out
+    }
+    let code =
+        "{{code}}if ($a) { $b = 1; } elseif ($c) { $b++; } else if ($d) { } else { $r[] = 2; }
+        while($x) { break; } for ($i = 0; $i < 3; $i++) { continue; } return $a;{{/code}}";
+    let tags = "{{if($a)}}{{$b = 1}}{{elseif($c)}}{{$b++}}{{elseif($d)}}{{else}}{{$r[] = 2}}{{/if}}{{while($x)}}{{break}}{{/while}}{{for($i = 0; $i < 3; $i++)}}{{continue}}{{/for}}{{return $a}}";
+    assert_eq!(kinds(code), kinds(tags));
+}
+
+#[test]
+fn a_code_block_has_positions() {
+    let v =
+        compile("a {{code}}\n  if ($a) { // c }}\n    echo 1,\n 'é';\n  }{{ /code }} b").unwrap();
+    let at = |path: &[&str], tag: &str, line: &str, length: i64, column: (i64, i64)| {
+        let n = v.get_path(path).unwrap();
+        assert_eq!(n.get_path(&["tag"]).unwrap().as_str(), Some(tag));
+        assert_eq!(n.get_path(&["line"]).unwrap().to_json(false), line);
+        assert_eq!(n.get_path(&["length"]).unwrap().as_i64(), Some(length));
+        assert_eq!(
+            n.get_path(&["column", "start"]).unwrap().as_i64(),
+            Some(column.0)
+        );
+        assert_eq!(
+            n.get_path(&["column", "end"]).unwrap().as_i64(),
+            Some(column.1)
+        );
+    };
+    at(&["1", "1"], "{{code}}", "1", 8, (3, 11));
+    at(&["2", "0"], "if ($a) {", "2", 9, (3, 12));
+    at(
+        &["3", "0"],
+        "echo 1,\n 'é';",
+        "{\"start\":3,\"end\":4}",
+        13,
+        (5, 6),
+    );
+    at(&["5", "0"], "}", "5", 1, (3, 4));
+    at(&["5", "1"], "{{ /code }}", "5", 11, (4, 15));
+    assert_eq!(ty_at(&v, &["5", "2", "text"]), " b");
+    assert_eq!(ty_at(&v, &["3", "0", "method", "name"]), "echo");
+}
+
+#[test]
+fn a_code_block_that_is_wrong_is_an_error() {
+    for (code, error) in [
+        (
+            "{{code}} $a = 1;",
+            "{{code}} without {{/code}} (line 1, column 1)",
+        ),
+        (
+            "{{code}}\n echo 'it's';{{/code}}",
+            "unterminated string in a code block (line 2, column 12)",
+        ),
+        (
+            "{{code}}/* {{/code}}",
+            "unterminated comment: /* has no */ (line 1, column 9)",
+        ),
+        (
+            "{{code}}if (1) { echo 1; {{/code}}",
+            "the { of 'if' has no } in this code block (line 1, column 9)",
+        ),
+        (
+            "{{code}}while (1){{/code}}",
+            "missing '{' after 'while(...)' (line 1, column 18)",
+        ),
+        (
+            "{{code}}if (1) { echo 1 }{{/code}}",
+            "missing ';' in a code block (line 1, column 24)",
+        ),
+        ("{{code}}}{{/code}}", "unexpected '}' in a code block"),
+        ("{{code}}{ }{{/code}}", "unexpected '{' in a code block"),
+        ("{{code}}do { }{{/code}}", "unexpected '{' in a code block"),
+        (
+            "{{code}}{{$a}}{{/code}}",
+            "a code block holds statements, not tags",
+        ),
+        ("{{code}}else { }{{/code}}", "'else' without 'if'"),
+        (
+            "{{code}}if (1) { } else { } else { }{{/code}}",
+            "'else' without 'if'",
+        ),
+        ("{{code}}if 1 { }{{/code}}", "missing '(' after 'if'"),
+        ("{{code}}if (1 { }{{/code}}", "unclosed '(' after 'if'"),
+        (
+            "{{code}}function f(): int { }{{/code}}",
+            "has no name of its own",
+        ),
+        (
+            "{{code}}function(): int;{{/code}}",
+            "missing '{' after 'function(...)' (line 1, column 24)",
+        ),
+        ("{{code}}echo;{{/code}}", "missing value after 'echo'"),
+        (
+            "{{code}}echo 1,;{{/code}}",
+            "missing value after ',' in echo",
+        ),
+        ("{{code}}print 1, 2;{{/code}}", "print takes one value"),
+        (
+            "{{code}}if (1) echo 1;{{/code}}",
+            "missing '{' after 'if(...)' (line 1, column 15)",
+        ),
+        ("{{code}}if (1);{{/code}}", "missing '{' after 'if(...)'"),
+        (
+            "{{code}}if (1) { } else echo 1;{{/code}}",
+            "missing '{' after 'else' (line 1, column 24)",
+        ),
+        (
+            "{{code}}if (1) { }\nelse if (2) echo 1;{{/code}}",
+            "missing '{' after 'elseif(...)' (line 2, column 12)",
+        ),
+        (
+            "{{code}}if (1) { } elseif (2) echo 1;{{/code}}",
+            "missing '{' after 'elseif(...)'",
+        ),
+        (
+            "{{code}}for (;;) break;{{/code}}",
+            "missing '{' after 'for(...)'",
+        ),
+        (
+            "{{code}}foreach ($a as $b) echo 1;{{/code}}",
+            "missing '{' after 'foreach(...)'",
+        ),
+        ("{{code}}foo;{{/code}}", "unknown statement 'foo'"),
+        ("{{code}}/if;{{/code}}", "unknown statement '/if'"),
+        ("{{code}}$a = ;{{/code}}", "missing value after '='"),
+    ] {
+        has(compile_err(code), error);
+    }
+}
+
+#[test]
+fn the_end_of_a_block_may_hold_a_comment() {
+    for (block, node) in [("code", "echo 'x';"), ("literal", "{{$x}}")] {
+        for end in [
+            "/B /* c */",
+            "/B // c",
+            "/B # c\n",
+            " /* c */ /B /**/ ",
+            "/B/* } */",
+        ] {
+            let end = end.replace('B', block);
+            let v = compile(&format!("{{{{{block}}}}}{node}{{{{{end}}}}}y{{{{1}}}}"))
+                .unwrap_or_else(|e| panic!("{end}: {e}"));
+            assert_eq!(ty_at(&v, &["1", "2", "marker", "name"]), block, "{end}");
+        }
+        // not a comment, or not the end
+        for end in ["/B x", "/B /* {{ */", "/Bc"] {
+            let end = end.replace('B', block);
+            has(compile_err(&format!("{{{{{block}}}}}{{{{{end}}}}}")), block);
+        }
+    }
+    has(
+        compile_err("{{code}}{{/code /* c}}"),
+        "unterminated comment: /* has no */ (line 1, column 17)",
+    );
+    has(
+        compile_err("{{literal}}{{/literal /* c}}"),
+        "{{literal}} without {{/literal}}",
+    );
+    // many unfinished comments are read once each
+    let many = format!(
+        "{{{{literal}}}}{}*/{{{{/literal}}}}",
+        "{{/literal /*".repeat(100_000)
+    );
+    compile(&many).unwrap();
+}

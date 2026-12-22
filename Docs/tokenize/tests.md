@@ -103,6 +103,10 @@ nearby cases that already worked still do.
 | `comments_in_a_tag_are_skipped` | `/* … */`, `//` and `#` in every kind of tag, holding quotes, brackets and `}}`; `tag` and `length` keep them; in a string they are text. |
 | `a_tag_with_only_a_comment_gives_no_node` | The text around it keeps the right lines and columns; `{{ }}` is still an error. |
 | `a_comment_without_an_end_is_an_error` | The error names the `/*`; a quote in a comment starts no string; text and literal blocks have no comments. |
+| `a_code_block_gives_the_nodes_of_tags` | The statements of a [code block](code.rs.md) give the same nodes as the same tags. |
+| `a_code_block_has_positions` | `tag`, `line`, `length` and `column` of statements, also over two lines and after a comment. |
+| `a_code_block_that_is_wrong_is_an_error` | Every error of a code block, with its position. |
+| `the_end_of_a_block_may_hold_a_comment` | `{{/code /* x */}}` and `{{/literal // x}}`, and what doesn't end a block. |
 
 ## Comparing with the original compiler
 

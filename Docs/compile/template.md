@@ -145,6 +145,7 @@ the **one value** before it.
 {{for($i = 0;; $i++)}}{{if($i == 1)}}{{continue}}{{/if}}{{if($i > 3)}}{{break}}{{/if}}{{$i}}{{/for}}   → 023
 ```
 
+- The key of `foreach` is an int when it is a whole number, as in PHP: also in an array with other keys.
 - `foreach` works on the list as it was at the start. Null gives no rounds; a number or a text is an error.
 - Each part of `for` can be left out.
 - `{{return}}` outside a function stops the template; what it already printed stays.
@@ -159,6 +160,54 @@ A call with a closing tag gives the text in between to the function, as `$conten
 
 Without a `block` entry in the [`-data` file](main.rs.md#the-data-file), every call that has a closing tag is a block. With that entry, only
 the names in it are, and those must always be closed.
+
+## Code blocks
+
+Between `{{code}}` and `{{/code}}` you write statements as in PHP, without `{{` and `}}`:
+
+```
+{{code}}
+$total = 0;
+foreach ([5, 10, 20] as $i => $price) {
+    if ($price == 10) {
+        continue;
+    }
+    $total += $price;       // comments work too
+    echo $i, ': ', $price, "\n";
+}
+print 'Total: ' . $total;
+{{/code}}
+```
+
+gives
+
+```
+0: 5
+2: 20
+Total: 25
+```
+
+- **Only `echo` and `print` print.** `echo` takes one or more values, `print` one. Anything else on its own, such as `$a;` or
+  `f($a);`, prints nothing: write `echo f($a);`. Two calls do print: `require('file.rax');` what that file prints, and a function with the return
+  type `void` what it prints itself.
+- Values print as they do in a tag, so `echo true;` gives `true`.
+- A statement ends with `;`. The last one before `{{/code}}` may go without.
+- There are `if`, `elseif` or `else if`, `else`, `foreach`, `for`, `while`, `break`, `continue` and `return`.
+  `switch`, `do` and `if (…):` … `endif;` don't exist.
+- `if`, `elseif`, `else`, `foreach`, `for` and `while` always need `{` and `}`, also around one statement. In PHP they may be left out;
+  here that is an error.
+- Assignments, expressions, functions and modifiers are the same as in a tag, and so are the variables: what a block sets can be used
+  after it.
+- `{` and `}` must be closed in the same block, and there are no tags in it. The block may be in a loop or an `if` made of tags.
+- `{{/code}}` in a string or in `/* … */` doesn't end the block. In a `//` or `#` comment it does.
+
+```rax
+{{code}}$a = 2; if ($a > 1) { echo 'more'; } else { echo 'less'; }{{/code}} {{$a}}     → more 2
+{{foreach([1, 2, 3] as $x)}}{{code}}if ($x != 2) { echo $x, ';'; }{{/code}}{{/foreach}}   → 1;3;
+{{code}}upper('a'); print upper('b');{{/code}}                         → B
+```
+
+A [function file](functions.md#as-a-code-block) can be written this way too.
 
 ## Text as it is
 

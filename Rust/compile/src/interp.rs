@@ -95,7 +95,7 @@ fn parse_expr_at(toks: &[Value], depth: usize) -> Result<Expr, String> {
             && sval(&toks[0]) == "function"
             && ty(&toks[1]) == "method"
         {
-            return Err("a function has no name in its tag: write {{function($a, $b)}} in its own file, name.rax, and the file name is the function's name".into());
+            return Err("a function has no name in its tag: write {{function($a, $b): string}} in its own file, name.rax, and the file name is the function's name".into());
         }
         return Err(format!(
             "unexpected '{}' in expression",
@@ -394,6 +394,11 @@ pub enum Node {
         line: usize,
         e: Expr,
     },
+    /// A value on its own in a code block, such as `f($a);`: its result is not printed, only what a `void` function prints.
+    Run {
+        line: usize,
+        e: Expr,
+    },
     Return {
         line: usize,
         e: Option<Expr>,
@@ -425,12 +430,178 @@ pub enum Node {
     },
     Break,
     Continue,
-    Function(Arc<FuncDef>),
+    Function {
+        line: usize,
+        def: Arc<FuncDef>,
+    },
+}
+
+/// The type of an argument or of what a function returns: `string`, `?int`, `int|float`.
+#[derive(Debug)]
+pub struct Type {
+    /// As written, for errors.
+    text: String,
+    /// The names it allows, in lower case and without aliases; `?int` is `null` and `int`.
+    names: Vec<&'static str>,
+}
+
+const TYPES: &str =
+    "string, int, integer, float, double, bool, boolean, array, object, null, mixed";
+
+impl Type {
+    /// Reads the tokens after `function(...)`.
+    fn returned(toks: &[Value]) -> Result<Type, String> {
+        if toks.is_empty() {
+            return Err(format!("a function needs a return type, as in {{{{function($a): string}}}} (use {TYPES} or void; ?int for int or null; int|float for either)"));
+        }
+        if !is_sym(&toks[0], ":") {
+            return Err(format!(
+                "expected ': type' after function(...), got '{}'",
+                describe(&toks[0])
+            ));
+        }
+        Type::parse(&toks[1..], "return")
+    }
+
+    /// Reads the tokens of a type. `what` is what it is the type of, for errors: `return` or `argument`.
+    fn parse(mut toks: &[Value], what: &str) -> Result<Type, String> {
+        let a = if what == "argument" { "an" } else { "a" };
+        let mut r = Type {
+            text: String::new(),
+            names: vec![],
+        };
+        let optional = toks.first().is_some_and(|t| is_sym(t, "?"));
+        if optional {
+            r.text.push('?');
+            r.names.push("null");
+            toks = &toks[1..];
+        }
+        // a name, and then `|` and a name any number of times
+        for (i, t) in toks.iter().enumerate() {
+            if i % 2 == 1 {
+                if !is_sym(t, "|") {
+                    return Err(format!("unexpected '{}' in {a} {what} type", describe(t)));
+                }
+                r.text.push('|');
+                continue;
+            }
+            let word = match ty(t) {
+                "null" => "null",
+                "string" if t.get_path(&["is_raw"]).and_then(|x| x.as_bool()) == Some(true) => {
+                    sval(t)
+                }
+                _ => return Err(format!("unexpected '{}' in {a} {what} type", describe(t))),
+            };
+            let name = match word.to_ascii_lowercase().as_str() {
+                "string" => "string",
+                "int" | "integer" => "int",
+                "float" | "double" => "float",
+                "bool" | "boolean" => "boolean",
+                "array" => "array",
+                "object" => "object",
+                "null" => "null",
+                "mixed" => "mixed",
+                "void" => "void",
+                _ => {
+                    let void = if what == "return" { " or void" } else { "" };
+                    return Err(format!("unknown {what} type '{word}' (use {TYPES}{void})"));
+                }
+            };
+            r.text.push_str(word);
+            r.names.push(name);
+        }
+        if toks.len() % 2 == 0 {
+            return Err(format!("{a} {what} type ends where a name belongs"));
+        }
+        if optional && toks.len() > 1 {
+            return Err(format!(
+                "{a} {what} type with ? has one name: write null| in front instead of ? in '{}'",
+                r.text
+            ));
+        }
+        if r.names.len() > 1 && (r.allows("mixed") || r.allows("void")) {
+            return Err(format!(
+                "mixed and void stand alone as {a} {what} type, not in '{}'",
+                r.text
+            ));
+        }
+        if what == "argument" && r.allows("void") {
+            return Err("void is no argument type: use null or mixed".into());
+        }
+        Ok(r)
+    }
+
+    fn allows(&self, name: &str) -> bool {
+        self.names.contains(&name)
+    }
+
+    /// The value when its type is allowed, and otherwise the name of its type. An int becomes a float when only that is
+    /// allowed, as in PHP; nothing else is converted.
+    fn accept(&self, v: Value) -> Result<Value, &'static str> {
+        let got = type_name(&v);
+        match &v {
+            _ if self.allows("mixed") || self.allows(got) => Ok(v),
+            Value::Null if self.allows("void") => Ok(v),
+            Value::Int(i) if self.allows("float") => Ok(Value::Float(*i as f64)),
+            // an array with keys is an array in PHP
+            Value::Object(_) if self.allows("array") => Ok(v),
+            _ => Err(got),
+        }
+    }
+
+    /// The value a call gives, or an error when `{{return}}` gave another type.
+    fn check(&self, name: &str, v: Value) -> Result<Value, String> {
+        self.accept(v)
+            .map_err(|got| format!("{name}() must return {}, not {got}", self.text))
+    }
+
+    /// The value of a call that ended without `{{return}}`: the text it printed.
+    fn printed(&self, name: &str, text: String) -> Result<Value, String> {
+        let blank = text.trim().is_empty();
+        if blank && ["null", "void", "mixed"].iter().any(|n| self.allows(n)) {
+            return Ok(Value::Null);
+        }
+        if self.allows("string") {
+            return Ok(Value::from(if blank { String::new() } else { text }));
+        }
+        if blank {
+            return Err(format!(
+                "{name}() must return {}, but it ended without {{{{return}}}}",
+                self.text
+            ));
+        }
+        if self.allows("void") {
+            return Ok(Value::from(text));
+        }
+        self.check(name, Value::from(text))
+    }
+}
+
+/// The name `type()` gives.
+fn type_name(v: &Value) -> &'static str {
+    match v {
+        Value::Null => "null",
+        Value::Bool(_) => "boolean",
+        Value::Int(_) => "int",
+        Value::Float(_) => "float",
+        Value::String(_) => "string",
+        Value::Array(_) => "array",
+        Value::Object(_) => "object",
+    }
+}
+
+/// `$a`, `string $a` or `int $a = 1` between the parentheses of a function.
+#[derive(Debug)]
+pub struct Param {
+    pub name: String,
+    pub kind: Option<Type>,
+    pub default: Option<Expr>,
 }
 
 #[derive(Debug)]
 pub struct FuncDef {
-    pub params: Vec<(String, Option<Expr>)>,
+    pub params: Vec<Param>,
+    pub returns: Type,
     pub body: Vec<Node>,
 }
 
@@ -440,11 +611,13 @@ fn node_line(n: &Node) -> Option<usize> {
         | Node::Call { line, .. }
         | Node::Block { line, .. }
         | Node::Expr { line, .. }
+        | Node::Run { line, .. }
         | Node::Return { line, .. }
         | Node::If { line, .. }
         | Node::While { line, .. }
         | Node::For { line, .. }
-        | Node::Foreach { line, .. } => Some(*line),
+        | Node::Foreach { line, .. }
+        | Node::Function { line, .. } => Some(*line),
         _ => None,
     }
 }
@@ -456,6 +629,8 @@ struct Item {
     line: usize,
     kind: Kind,
     runaway: Option<char>,
+    /// A statement of a code block, for a hint about a missing `;`.
+    is_code: bool,
 }
 #[derive(Clone)]
 enum Kind {
@@ -464,6 +639,8 @@ enum Kind {
     Comment,
     Marker(String, bool),
     Method(String, Vec<Vec<Value>>),
+    /// `{{function(...): type}}`: the parameters, and the tokens after the parenthesis.
+    Function(Vec<Vec<Value>>, Vec<Value>),
     Var {
         is_not: Option<bool>,
         op: Option<String>,
@@ -473,6 +650,35 @@ enum Kind {
         value: Option<Vec<Value>>,
     },
     Expr(Vec<Value>),
+    /// `echo` and `print` in a code block: the values to print.
+    Echo(Vec<Vec<Value>>),
+    /// A call or another value on its own in a code block, which prints nothing.
+    RunCall(String, Vec<Vec<Value>>),
+    RunExpr(Vec<Value>),
+}
+
+/// What a statement of a code block is: as its tag, but only `echo` and `print` print.
+fn code_kind(kind: Kind) -> Kind {
+    match kind {
+        Kind::Method(name, args) => match name.as_str() {
+            "echo" | "print" => Kind::Echo(args),
+            "if" | "elseif" | "while" | "for" | "foreach" => Kind::Method(name, args),
+            _ => Kind::RunCall(name, args),
+        },
+        // reading a variable does nothing
+        Kind::Var { op: None, .. } => Kind::Comment,
+        Kind::Expr(toks) if !is_return(&toks) => Kind::RunExpr(toks),
+        other => other,
+    }
+}
+
+/// Whether the tokens start with the word `return`.
+fn is_return(toks: &[Value]) -> bool {
+    toks.first().is_some_and(|t| {
+        ty(t) == "string"
+            && sval(t) == "return"
+            && t.get_path(&["is_raw"]).and_then(|x| x.as_bool()) == Some(true)
+    })
 }
 
 fn toks_of(v: Option<&Value>) -> Vec<Value> {
@@ -527,6 +733,7 @@ fn items_from_json(root: &Value) -> Result<Vec<Item>, String> {
                         line: end.0 as usize,
                         kind: Kind::Comment,
                         runaway: None,
+                        is_code: false,
                     });
                 }
             }
@@ -555,6 +762,8 @@ fn items_from_json(root: &Value) -> Result<Vec<Item>, String> {
                 };
                 if name == "return" {
                     Kind::Expr(return_value(&args, &[])?)
+                } else if name == "function" {
+                    Kind::Function(args, vec![])
                 } else {
                     Kind::Method(name, args)
                 }
@@ -582,25 +791,36 @@ fn items_from_json(root: &Value) -> Result<Vec<Item>, String> {
                 }
             } else if let Some(e) = n.get_path(&["expression"]) {
                 let toks = tokens(e);
-                match toks.first().and_then(|t| t.get_path(&["method"])) {
-                    Some(m) if m.get_path(&["name"]).and_then(|x| x.as_str()) == Some("return") => {
+                let method = toks.first().and_then(|t| t.get_path(&["method"]));
+                let name = method
+                    .and_then(|m| m.get_path(&["name"]))
+                    .and_then(|x| x.as_str());
+                match (method, name) {
+                    (Some(m), Some(name @ ("return" | "function"))) => {
                         let args: Vec<_> = match m.get_path(&["argument"]) {
                             Some(Value::Array(a)) => a.iter().map(|x| toks_of(Some(x))).collect(),
                             _ => vec![],
                         };
-                        Kind::Expr(return_value(&args, &toks[1..])?)
+                        if name == "return" {
+                            Kind::Expr(return_value(&args, &toks[1..])?)
+                        } else {
+                            Kind::Function(args, toks[1..].to_vec())
+                        }
                     }
                     _ => Kind::Expr(toks.to_vec()),
                 }
             } else {
                 return Err(format!("line {line}: unknown node"));
             };
+            let is_code = n.get_path(&["is_code"]).and_then(|x| x.as_bool()) == Some(true);
+            let kind = if is_code { code_kind(kind) } else { kind };
             let tag = n.get_path(&["tag"]).and_then(|t| t.as_str()).unwrap_or("");
             let runaway = raxon_tokenize::parser::runaway_quote_in(tag);
             items.push(Item {
                 line,
                 kind,
                 runaway,
+                is_code,
             });
         }
     }
@@ -634,9 +854,18 @@ impl Builder {
             self.i += 1;
             let line = it.line;
             let runaway = it.runaway;
+            let is_code = it.is_code;
             let at = move |e: String| {
                 match runaway {
                 Some(q) => format!("{e} (line {line}); this tag runs on past a }}}}, as a backslash before {q} escaped the quote that should have ended a string: to end a string with a backslash, write two, as in {q}C:\\\\{q}"),
+                // two values in a row, not an operator in a wrong place
+                None if is_code
+                    && e.strip_prefix("unexpected '")
+                        .and_then(|e| e.chars().next())
+                        .is_some_and(|c| c.is_alphanumeric() || matches!(c, '$' | '_' | '\'' | '"')) =>
+                {
+                    format!("{e}; is a ';' missing before it? (line {line})")
+                }
                 None => format!("{e} (line {line})"),
             }
             };
@@ -654,14 +883,64 @@ impl Builder {
                     "break" => nodes.push(Node::Break),
                     "continue" => nodes.push(Node::Continue),
                     "return" => nodes.push(Node::Return { line, e: None }),
-                    // `{{literal}} ... {{/literal}}`: the compiler made its contents text, which prints as written
-                    "literal" => {
+                    // `{{literal}} ... {{/literal}}`: the compiler made its contents text, which prints as written.
+                    // `{{code}} ... {{/code}}`: it made a node of every statement
+                    "literal" | "code" => {
                         let (body, t) = self.block()?;
-                        expect_end(t, "literal", line)?;
+                        expect_end(t, &name, line)?;
                         nodes.extend(body);
                     }
                     _ => {}
                 },
+                Kind::Function(args, returns) => {
+                    let mut params = vec![];
+                    for a in &args {
+                        let i = a
+                            .iter()
+                            .position(|t| ty(t) == "variable")
+                            .ok_or_else(|| at("function parameters must be variables".into()))?;
+                        let kind = match i {
+                            0 => None,
+                            _ => Some(Type::parse(&a[..i], "argument").map_err(at)?),
+                        };
+                        let a = &a[i..];
+                        let name = a[0]
+                            .get_path(&["name"])
+                            .and_then(|x| x.as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        let default = if a.len() > 1 {
+                            if !is_sym(&a[1], "=") {
+                                return Err(at("expected '=' after parameter".into()));
+                            }
+                            Some(parse_expr(&a[2..]).map_err(at)?)
+                        } else {
+                            None
+                        };
+                        params.push(Param {
+                            name,
+                            kind,
+                            default,
+                        });
+                    }
+                    let returns = Type::returned(&returns).map_err(at)?;
+                    let (body, t) = {
+                        // a loop around the function file's tag does not surround its body
+                        let outer = std::mem::take(&mut self.loops);
+                        let r = self.block();
+                        self.loops = outer;
+                        r?
+                    };
+                    expect_end(t, "function", line)?;
+                    nodes.push(Node::Function {
+                        line,
+                        def: Arc::new(FuncDef {
+                            params,
+                            returns,
+                            body,
+                        }),
+                    });
+                }
                 Kind::Method(name, args) => match name.as_str() {
                     "if" => {
                         let cond = single(&args).map_err(at)?;
@@ -756,38 +1035,6 @@ impl Builder {
                         expect_end(t, "while", line)?;
                         nodes.push(Node::While { line, cond, body });
                     }
-                    "function" => {
-                        let mut params = vec![];
-                        for a in &args {
-                            let first =
-                                a.first().filter(|t| ty(t) == "variable").ok_or_else(|| {
-                                    at("function parameters must be variables".into())
-                                })?;
-                            let pname = first
-                                .get_path(&["name"])
-                                .and_then(|x| x.as_str())
-                                .unwrap_or("")
-                                .to_string();
-                            let default = if a.len() > 1 {
-                                if !is_sym(&a[1], "=") {
-                                    return Err(at("expected '=' after parameter".into()));
-                                }
-                                Some(parse_expr(&a[2..]).map_err(at)?)
-                            } else {
-                                None
-                            };
-                            params.push((pname, default));
-                        }
-                        let (body, t) = {
-                            // a loop around the function file's tag does not surround its body
-                            let outer = std::mem::take(&mut self.loops);
-                            let r = self.block();
-                            self.loops = outer;
-                            r?
-                        };
-                        expect_end(t, "function", line)?;
-                        nodes.push(Node::Function(Arc::new(FuncDef { params, body })));
-                    }
                     _ => {
                         let mut exprs = vec![];
                         for a in &args {
@@ -840,12 +1087,7 @@ impl Builder {
                     });
                 }
                 Kind::Expr(toks) => {
-                    let is_return = toks.first().map_or(false, |t| {
-                        ty(t) == "string"
-                            && sval(t) == "return"
-                            && t.get_path(&["is_raw"]).and_then(|x| x.as_bool()) == Some(true)
-                    });
-                    if is_return {
+                    if is_return(&toks) {
                         let e = if toks.len() > 1 {
                             Some(parse_expr(&toks[1..]).map_err(at)?)
                         } else {
@@ -859,6 +1101,29 @@ impl Builder {
                         });
                     }
                 }
+                Kind::Echo(args) => {
+                    for a in &args {
+                        nodes.push(Node::Expr {
+                            line,
+                            e: parse_expr(a).map_err(at)?,
+                        });
+                    }
+                }
+                Kind::RunCall(name, args) => {
+                    let args = args
+                        .iter()
+                        .map(|a| parse_expr(a))
+                        .collect::<Result<_, _>>()
+                        .map_err(at)?;
+                    nodes.push(Node::Run {
+                        line,
+                        e: Expr::Call(name, args),
+                    });
+                }
+                Kind::RunExpr(toks) => nodes.push(Node::Run {
+                    line,
+                    e: parse_expr(&toks).map_err(at)?,
+                }),
             }
         }
         Ok((nodes, Term::Eof))
@@ -1003,20 +1268,17 @@ fn return_value(args: &[Vec<Value>], rest: &[Value]) -> Result<Vec<Value>, Strin
 /// Tags that print nothing themselves: control flow, assignments, `return`, `require`, block markers.
 fn is_silent(k: &Kind, blocks: &Blocks) -> bool {
     match k {
-        Kind::Marker(..) | Kind::Comment => true,
+        Kind::Marker(..) | Kind::Function(..) | Kind::Comment => true,
         Kind::Method(n, _) => {
             matches!(
                 n.as_str(),
-                "if" | "elseif" | "while" | "for" | "foreach" | "function" | "require"
+                "if" | "elseif" | "while" | "for" | "foreach" | "require"
             ) || blocks.contains_key(n)
         }
         Kind::Var { op, .. } => op.is_some(),
-        Kind::Expr(toks) => toks.first().map_or(false, |t| {
-            ty(t) == "string"
-                && sval(t) == "return"
-                && t.get_path(&["is_raw"]).and_then(|x| x.as_bool()) == Some(true)
-        }),
-        Kind::Text(_) => false,
+        Kind::Expr(toks) => is_return(toks),
+        Kind::RunCall(..) | Kind::RunExpr(_) => true,
+        Kind::Text(_) | Kind::Echo(_) => false,
     }
 }
 
@@ -1077,14 +1339,16 @@ pub fn build(root: &Value, declared: Option<&Blocks>) -> Result<Vec<Node>, Strin
         loops: 0,
     };
     let (nodes, t) = b.block()?;
+    // the tag that ended it
+    let line = b.i.checked_sub(1).map_or(1, |i| b.items[i].line);
     match t {
         Term::Eof => Ok(nodes),
         Term::End(n) if declared.is_some() => Err(format!(
-            "unexpected {{{{/{n}}}}} ('{n}' is not declared in the config 'block' entry)"
+            "unexpected {{{{/{n}}}}} ('{n}' is not declared in the config 'block' entry) (line {line})"
         )),
-        Term::End(n) => Err(format!("unexpected {{{{/{n}}}}}")),
-        Term::Else => Err("unexpected {{else}}".into()),
-        Term::ElseIf(_) => Err("unexpected {{elseif}}".into()),
+        Term::End(n) => Err(format!("unexpected {{{{/{n}}}}} (line {line})")),
+        Term::Else => Err(format!("unexpected {{{{else}}}} (line {line})")),
+        Term::ElseIf(_) => Err(format!("unexpected {{{{elseif}}}} (line {line})")),
     }
 }
 
@@ -2178,6 +2442,19 @@ impl Interpreter {
                     self.emit(&s)?;
                 }
             }
+            Node::Run { e, .. } => {
+                let v = self.eval(e)?;
+                // the text a `void` function printed; it has no value that could be dropped
+                if let (Expr::Call(name, _), Value::String(s)) = (e, &v) {
+                    if self
+                        .funcs
+                        .get(name)
+                        .is_some_and(|f| f.returns.allows("void"))
+                    {
+                        self.emit(s)?;
+                    }
+                }
+            }
             Node::Return { e, .. } => {
                 let v = match e {
                     Some(e) => self.eval(e)?,
@@ -2207,10 +2484,7 @@ impl Interpreter {
                         .enumerate()
                         .map(|(i, x)| (Value::Int(i as i64), x.clone()))
                         .collect(),
-                    Value::Object(o) => o
-                        .iter()
-                        .map(|(k, x)| (Value::from(k.clone()), x.clone()))
-                        .collect(),
+                    Value::Object(o) => o.iter().map(|(k, x)| (key_value(k), x.clone())).collect(),
                     Value::Null => vec![],
                     _ => return Err("foreach expects an array or object".into()),
                 };
@@ -2279,7 +2553,7 @@ impl Interpreter {
             },
             Node::Break => return Ok(Flow::Break),
             Node::Continue => return Ok(Flow::Continue),
-            Node::Function(_) => {
+            Node::Function { .. } => {
                 return Err("function() can only be used in its own function file".into())
             }
         }
@@ -2449,15 +2723,7 @@ impl Interpreter {
                     .to_json_max(false, string_limit())
                     .ok_or_else(|| too_long("string"))?,
             )),
-            "type" => Ok(Value::from(match one(&args)? {
-                Value::Null => "null",
-                Value::Bool(_) => "boolean",
-                Value::Int(_) => "int",
-                Value::Float(_) => "float",
-                Value::String(_) => "string",
-                Value::Array(_) => "array",
-                Value::Object(_) => "object",
-            })),
+            "type" => Ok(Value::from(type_name(&one(&args)?))),
             "config" => Ok(self
                 .config
                 .get(&display(&one(&args)?)?)
@@ -2521,11 +2787,21 @@ impl Interpreter {
             let blocks = self.declared_blocks()?;
             let nodes = load_nodes(&path, blocks.as_ref())
                 .map_err(|e| format!("{}: {e}", path.display()))?;
+            let mut found: Option<Arc<FuncDef>> = None;
             for n in nodes {
-                if let Node::Function(f) = n {
-                    self.funcs.insert(name.to_string(), f.clone());
-                    return Ok(f);
+                if let Node::Function { line, def } = n {
+                    if found.is_some() {
+                        return Err(format!(
+                            "{}: a second function(...): a file holds one function (line {line})",
+                            path.display()
+                        ));
+                    }
+                    found = Some(def);
                 }
+            }
+            if let Some(f) = found {
+                self.funcs.insert(name.to_string(), f.clone());
+                return Ok(f);
             }
             return Err(format!(
                 "{}: no {{{{function(...)}}}} block",
@@ -2553,9 +2829,12 @@ impl Interpreter {
         self.scopes.pop();
         self.depth -= 1;
         match r? {
-            Flow::Return(v) => Ok(v),
-            _ if buf.trim().is_empty() => Ok(Value::Null),
-            _ => Ok(Value::from(buf)),
+            // `{{return}}` in a `void` function only ends it: what it printed stays
+            Flow::Return(Value::Null) if def.returns.allows("void") => {
+                def.returns.printed(name, buf)
+            }
+            Flow::Return(v) => def.returns.check(name, v),
+            _ => def.returns.printed(name, buf),
         }
     }
 
@@ -2563,15 +2842,25 @@ impl Interpreter {
         &mut self,
         name: &str,
         def: &FuncDef,
-        args: Vec<Value>,
+        mut args: Vec<Value>,
         content: Option<String>,
     ) -> Result<Flow, String> {
-        for (i, (pname, default)) in def.params.iter().enumerate() {
-            let v = match (args.get(i), default) {
+        for (i, param) in def.params.iter().enumerate() {
+            let pname = &param.name;
+            let mut v = match (args.get(i), &param.default) {
                 (Some(v), _) => v.clone(),
                 (None, Some(d)) => self.eval(d)?,
                 (None, None) => return Err(format!("missing argument ${pname} for {name}()")),
             };
+            if let Some(kind) = &param.kind {
+                v = kind.accept(v).map_err(|got| {
+                    format!("{name}() expects {} for ${pname}, not {got}", kind.text)
+                })?;
+                // `$arguments` has the int that became a float too
+                if let Some(arg) = args.get_mut(i) {
+                    *arg = v.clone();
+                }
+            }
             self.scopes.last_mut().expect("scope").set(pname, v);
         }
         if let Some(c) = content {
@@ -2582,6 +2871,14 @@ impl Interpreter {
             .expect("scope")
             .set("arguments", Value::Array(args.into()));
         self.exec_block(&def.body).map_err(|e| add_frame(e, name))
+    }
+}
+
+/// A key as `foreach` gives it: an int when it is written as one, as in PHP (`5` and `-5`, not `05`, `-0` or `1.5`).
+fn key_value(key: &str) -> Value {
+    match key.parse::<i64>() {
+        Ok(i) if i.to_string() == key => Value::Int(i),
+        _ => Value::from(key.to_string()),
     }
 }
 

@@ -1,8 +1,10 @@
-{{// string.concat($a, $b, ...): the texts one after the other}}
-{{function($text)}}
-{{$out = ''}}
-{{foreach($arguments as $argument)}}
-{{$out .= $argument}}
-{{/foreach}}
-{{return $out}}
-{{/function}}
+{{code}}
+// string.concat($a, $b, ...): the texts one after the other
+function(mixed $text): string {
+    $out = '';
+    foreach ($arguments as $argument) {
+        $out .= $argument;
+    }
+    return $out;
+}
+{{/code}}

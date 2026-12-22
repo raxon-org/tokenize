@@ -1,12 +1,14 @@
-{{// debug($a, $b, ...): every value as readable JSON, one below the other}}
-{{function($value)}}
-{{$out = []}}
-{{foreach($arguments as $argument)}}
-{{$out[] = debug.value($argument)}}
-{{/foreach}}
-{{$text = ''}}
-{{foreach($out as $i => $line)}}
-{{$text .= ($i > 0 ? "\n" : '') . $line}}
-{{/foreach}}
-{{return $text}}
-{{/function}}
+{{code}}
+// debug($a, $b, ...): every value as readable JSON, one below the other
+function(mixed $value): string {
+    $out = [];
+    foreach ($arguments as $argument) {
+        $out[] = debug.value($argument);
+    }
+    $text = '';
+    foreach ($out as $i => $line) {
+        $text .= ($i > 0 ? "\n" : '') . $line;
+    }
+    return $text;
+}
+{{/code}}

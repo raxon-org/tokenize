@@ -1,4 +1,6 @@
-{{function($tag, $attribute = [])}}
-{{$name = $attribute.name ?? ''}}
-{{return ['tag' => $tag, 'attribute' => $attribute, 'selector' => $tag + '[name="' + $name + '"]']}}
-{{/function}}
+{{code}}
+function($tag, $attribute = []): array {
+    $name = $attribute.name ?? '';
+    return ['tag' => $tag, 'attribute' => $attribute, 'selector' => $tag + '[name="' + $name + '"]'];
+}
+{{/code}}
