@@ -52,6 +52,7 @@ All commands and options are described in [main.rs.md](main.rs.md).
 | `tests/` | [tests.md](tests.md) | The test suite and how to run it |
 | `Cargo.toml` | [Cargo.toml.md](Cargo.toml.md) | Package, build targets, building |
 | — | [json-format.md](json-format.md) | **Full reference of the JSON output** |
+| `Rust/data` | [data.md](data.md) | The separate `raxon_data` crate: how paths to values work. The tokenizer doesn't use it. |
 
 ## Where it came from
 

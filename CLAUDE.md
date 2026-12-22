@@ -63,7 +63,7 @@ the output right. The CLI tests run the built program. After changing the tokeni
 
 `Docs/` describes the tokenizer file by file and is kept in sync with the code: `json-format.md` is the reference for the
 output, `main.rs.md` for options and errors, `tests.md` lists every test. The function tables contain **line numbers**, which
-need updating when code moves. `Docs/README.md` lists every intended difference from the original `raxon_rax`.
+need updating when code moves. `data.md` covers the `raxon_data` crate. `Docs/README.md` lists every intended difference from the original `raxon_rax`.
 
 ## Repository notes
 

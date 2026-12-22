@@ -19,6 +19,17 @@ pub enum Value {
     Object(Arc<Vec<(String, Value)>>),
 }
 
+/// `key` as an index of a list. Only a number written the usual way is one, as in PHP: `01` and `+1` are named keys,
+/// not item 1.
+fn list_index(key: &str) -> Option<usize> {
+    let plain = key == "0" || (!key.starts_with('0') && key.bytes().all(|b| b.is_ascii_digit()));
+    if plain {
+        key.parse().ok()
+    } else {
+        None
+    }
+}
+
 impl Value {
     pub fn object() -> Value {
         Value::Object(Arc::default())
@@ -88,7 +99,7 @@ impl Value {
         for first in segs {
             cur = match cur {
                 Value::Object(o) => o.iter().find(|(k, _)| k == first).map(|(_, v)| v),
-                Value::Array(a) => first.parse::<usize>().ok().and_then(|i| a.get(i)),
+                Value::Array(a) => list_index(first).and_then(|i| a.get(i)),
                 _ => None,
             }?;
         }
@@ -105,8 +116,8 @@ impl Value {
                     Some(pos) => Some(&mut Arc::make_mut(o)[pos].1),
                     None => None,
                 },
-                Value::Array(a) => match first.parse::<usize>() {
-                    Ok(i) if i < a.len() => Some(&mut Arc::make_mut(a)[i]),
+                Value::Array(a) => match list_index(first) {
+                    Some(i) if i < a.len() => Some(&mut Arc::make_mut(a)[i]),
                     _ => None,
                 },
                 _ => None,
@@ -123,7 +134,7 @@ impl Value {
         let mut cur = self;
         for first in segs {
             if let Value::Array(a) = cur {
-                if first.parse::<usize>().map_or(true, |i| i > a.len()) {
+                if list_index(first).is_none_or(|i| i > a.len()) {
                     let items = Arc::unwrap_or_clone(std::mem::take(a));
                     *cur = Value::Object(Arc::new(
                         items
@@ -135,7 +146,7 @@ impl Value {
                 }
             }
             if !matches!(cur, Value::Object(_))
-                && !matches!(cur, Value::Array(_) if first.parse::<usize>().is_ok())
+                && !matches!(cur, Value::Array(_) if list_index(first).is_some())
             {
                 *cur = Value::object();
             }
@@ -153,7 +164,7 @@ impl Value {
                 }
                 Value::Array(a) => {
                     let a = Arc::make_mut(a);
-                    let i: usize = first.parse().unwrap();
+                    let i = list_index(first).expect("an index: checked above");
                     if i == a.len() {
                         a.push(Value::Null);
                     }
@@ -181,8 +192,8 @@ impl Value {
                 }
                 None => false,
             },
-            Value::Array(a) => match last.parse::<usize>() {
-                Ok(i) if i < a.len() => {
+            Value::Array(a) => match list_index(last) {
+                Some(i) if i < a.len() => {
                     Arc::make_mut(a).remove(i);
                     true
                 }

@@ -121,7 +121,11 @@ impl Data {
                 Some((n, v)) => (n, Self::cast(v)),
                 None => (param, Value::Bool(true)),
             };
-            result.data.set_path(&segs(name), value);
+            // no name (`--`, `-`, `--=x`): not a flag. An empty path is the whole result, so it would replace every flag
+            let path = segs(name);
+            if !path.is_empty() {
+                result.data.set_path(&path, value);
+            }
         }
         result.data
     }
@@ -186,13 +190,16 @@ impl Data {
         }
     }
 
+    ///
+    /// With `do_not_nest_key` the flat key `attribute` comes first, then nested data (from before the option was on).
     pub fn get(&self, attribute: &str) -> Option<&Value> {
-        self.data.get_path(&segs(attribute))
+        self.data.get_path(&self.path_of(attribute))
     }
 
     /// The value at `attribute`, to change in place (no `[]` or `[$key]` forms, and the key keeps its place).
     pub fn get_mut(&mut self, attribute: &str) -> Option<&mut Value> {
-        self.data.get_path_mut(&segs(attribute))
+        let path = self.path_of(attribute);
+        self.data.get_path_mut(&path)
     }
 
     pub fn has(&self, attribute: &str) -> bool {
@@ -262,39 +269,69 @@ impl Data {
 
     /// Set a value. Supports `a.b.c`, `a[]` (append), and `a[b][$c]` where
     /// `$c` is resolved from the data itself, in any combination (`a[b][]`, `a[][x]`). Returns the stored value,
-    /// or `None` when nothing could be stored.
+    /// or `None` when nothing could be stored: there is no name (`""`), or no free index is left for `[]`.
+    ///
+    /// A `.` always separates two keys, also inside brackets and in the value of `$c`: with `$c` = `x.y`, `a[$c]` is
+    /// `a.x.y`. PHP would use the one key `x.y`.
     pub fn set(&mut self, attribute: &str, value: impl Into<Value>) -> Option<Value> {
         let value = value.into();
         let keys = self.bracket_path(attribute)?;
+        // an empty path is the whole data: setting it would replace everything
+        if keys.is_empty() {
+            return None;
+        }
         if self.do_not_nest_key {
             let attribute = if attribute.contains('[') {
                 keys.join(".")
             } else {
                 attribute.to_string()
             };
-            if let Value::Object(o) = &mut self.data {
-                let o = Arc::make_mut(o);
-                match o.iter_mut().find(|(k, _)| *k == attribute) {
-                    Some(slot) => slot.1 = value.clone(),
-                    None => o.push((attribute, value.clone())),
-                }
-            }
-            return Some(value);
+            return self.store_flat(attribute, value.clone()).then_some(value);
         }
         let path: Vec<&str> = keys.iter().map(String::as_str).collect();
+        self.store(&path, value);
+        self.data.get_path(&path).cloned()
+    }
+
+    /// Stores under the key as it is, dots and all. `false` when the data is a list or a single value, without keys.
+    fn store_flat(&mut self, key: String, value: Value) -> bool {
+        let Value::Object(o) = &mut self.data else {
+            return false;
+        };
+        let o = Arc::make_mut(o);
+        match o.iter_mut().find(|(k, _)| *k == key) {
+            Some(slot) => slot.1 = value,
+            None => o.push((key, value)),
+        }
+        true
+    }
+
+    fn store(&mut self, path: &[&str], value: Value) {
         // an object key is re-inserted at the end, like PHP; an array element is replaced in place: PHP's unset()
         // keeps the other elements where they are, while removing it here would shift them and lose one
         if let Some((_, parent)) = path.split_last() {
             if matches!(self.data.get_path(parent), Some(Value::Object(_))) {
-                self.data.delete_path(&path);
+                self.data.delete_path(path);
             }
         }
-        self.data.set_path(&path, value);
-        self.data.get_path(&path).cloned()
+        self.data.set_path(path, value);
     }
 
+    /// Removes the value at `attribute`; with `do_not_nest_key` both the flat key and a nested value.
     pub fn delete(&mut self, attribute: &str) -> bool {
-        self.data.delete_path(&segs(attribute))
+        let path = segs(attribute);
+        let flat =
+            self.do_not_nest_key && path != [attribute] && self.data.delete_path(&[attribute]);
+        self.data.delete_path(&path) || flat
+    }
+
+    /// Where `attribute` is: with `do_not_nest_key` the one flat key if there is one, otherwise its dotted parts.
+    fn path_of<'a>(&self, attribute: &'a str) -> Vec<&'a str> {
+        if self.do_not_nest_key && self.data.get_path(&[attribute]).is_some() {
+            vec![attribute]
+        } else {
+            segs(attribute)
+        }
     }
 
     /// Get then delete.
@@ -400,37 +437,38 @@ impl Data {
     pub fn patch_nested_key(&self) -> Value {
         let mut result = Data::new();
         result.do_not_nest_key(Some(self.do_not_nest_key));
-        Self::patch(&self.data, &mut result, "");
+        Self::patch(&self.data, &mut result);
         result.data
     }
 
     /// Every scalar leaf of `data` under its dotted key, in order (null and empty arrays or objects give nothing).
     /// Walks with an explicit stack, so deeply nested data cannot overflow the stack.
-    fn patch(data: &Value, result: &mut Data, prefix: &str) {
-        let join = |a: &str, b: &str| {
-            if a.is_empty() {
-                b.to_string()
-            } else {
-                format!("{a}.{b}")
-            }
-        };
+    fn patch(data: &Value, result: &mut Data) {
+        // the keys are stored directly, not with `set`, which gives brackets and an empty name a meaning (`x[]` is an
+        // ordinary key here). Flat, a key stays as it is; nested, `a..b` is `a.b` as in every path
+        let flat = result.do_not_nest_key;
+        let name = |k: String| if flat { k } else { segs(&k).join(".") };
         // pushed in reverse, so the first entry is handled first (the same order as the recursive version)
         let mut todo: Vec<(String, &Value)> = data
             .entries()
             .into_iter()
             .rev()
-            .map(|(k, v)| (join(prefix, &k), v))
+            .map(|(k, v)| (name(k), v))
             .collect();
         while let Some((key, value)) = todo.pop() {
             if value.is_scalar() {
-                result.set(&key, value.clone());
+                if flat {
+                    result.store_flat(key, value.clone());
+                } else {
+                    result.store(&key.split('.').collect::<Vec<_>>(), value.clone());
+                }
             } else {
                 todo.extend(
                     value
                         .entries()
                         .into_iter()
                         .rev()
-                        .map(|(k, v)| (join(&key, &k), v)),
+                        .map(|(k, v)| (format!("{key}.{}", name(k)), v)),
                 );
             }
         }

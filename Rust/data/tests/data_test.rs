@@ -582,3 +582,120 @@ fn an_append_with_flat_keys_never_overwrites() {
     d.set("a[]", 3);
     assert_eq!(d.data().to_json(false), r#"{"a":{"0":1},"a.1":2,"a.2":3}"#);
 }
+
+#[test]
+fn a_flag_without_a_name_is_skipped() {
+    // an empty name used to replace every flag before it
+    let json = |v: Value| v.to_json(false);
+    assert_eq!(
+        json(Data::flags(&["--a=1", "--", "--b=2", "x"])),
+        r#"{"a":1,"b":2}"#
+    );
+    assert_eq!(json(Data::flags(&["--a=1", "--=2", "--.=3"])), r#"{"a":1}"#);
+    assert_eq!(json(Data::options(&["-a=1", "-", "-=2"])), r#"{"a":1}"#);
+    assert_eq!(json(Data::flags(&["--"])), "{}");
+}
+
+#[test]
+fn setting_an_empty_name_stores_nothing() {
+    for flat in [false, true] {
+        let mut d = Data::new();
+        d.do_not_nest_key(Some(flat));
+        d.set("a", 1);
+        assert_eq!(d.set("", 5), None);
+        assert_eq!(d.set(".", 5), None);
+        assert_eq!(d.data().to_json(false), r#"{"a":1}"#);
+        // an append to the data itself has a name: the index
+        assert_eq!(d.set("[]", 6), Some(Value::Int(6)));
+        assert_eq!(d.count(""), 2);
+    }
+    // flat keys need an object to be stored in
+    let mut d = Data::from_value(Value::array(vec![1.into()]));
+    d.do_not_nest_key(Some(true));
+    assert_eq!(d.set("a", 2), None);
+    assert_eq!(d.data().to_json(false), "[1]");
+}
+
+#[test]
+fn only_a_plain_number_is_a_list_index() {
+    let list = || {
+        Data::from_value(Value::object_from(vec![(
+            "l".into(),
+            Value::array(vec![1.into(), 2.into(), 3.into()]),
+        )]))
+    };
+    for key in ["01", "+1", "00", "1x"] {
+        let name = format!("l.{key}");
+        let mut d = list();
+        assert_eq!(d.get(&name), None, "{key}");
+        assert_eq!(d.get_mut(&name), None, "{key}");
+        assert!(!d.delete(&name), "{key}");
+        d.set(&name, "X");
+        assert_eq!(
+            d.data().to_json(false),
+            format!(r#"{{"l":{{"0":1,"1":2,"2":3,"{key}":"X"}}}}"#)
+        );
+    }
+    let mut d = list();
+    d.set("l.0", 7);
+    d.set("l.1", 8);
+    d.set("l.3", 9);
+    assert_eq!(d.data().to_json(false), r#"{"l":[7,8,3,9]}"#);
+}
+
+#[test]
+fn flat_keys_can_be_read_and_deleted() {
+    let mut d = Data::new();
+    d.set("n.x", 0); // nested, from before the option
+    d.set("a.b", 0);
+    d.do_not_nest_key(Some(true));
+    d.set("a.b", 1);
+    d.set("list[]", 2);
+    assert_eq!(d.get("a.b"), Some(&Value::Int(1)));
+    assert_eq!(d.get("list.0"), Some(&Value::Int(2)));
+    assert_eq!(d.get("n.x"), Some(&Value::Int(0)));
+    assert!(d.has("a.b") && d.has_property("a.b") && !d.has("a.c"));
+    *d.get_mut("a.b").unwrap() = 3.into();
+    // a deleted key is gone, not replaced by the nested value it was hiding
+    assert_eq!(d.extract("a.b"), Some(Value::Int(3)));
+    assert!(!d.has("a.b"));
+    assert!(!d.delete("a.b"));
+    assert!(d.delete("n.x"));
+    assert_eq!(d.data().to_json(false), r#"{"n":{},"a":{},"list.0":2}"#);
+    // a name without a dot is one place, not a flat and a nested one: one item goes
+    let mut d = Data::from_value(Value::array(vec![1.into(), 2.into(), 3.into()]));
+    d.do_not_nest_key(Some(true));
+    assert!(d.delete("0"));
+    assert_eq!(d.data().to_json(false), "[2,3]");
+}
+
+#[test]
+fn patch_nested_key_keeps_the_names() {
+    let inner = Value::object_from(vec![("".into(), 3.into()), ("k[0]".into(), 4.into())]);
+    let mut d = Data::from_value(Value::object_from(vec![
+        ("x[]".into(), 1.into()),
+        ("".into(), 2.into()),
+        ("p[$q]".into(), inner),
+        ("m.n".into(), 5.into()),
+    ]));
+    // nested: a dotted key becomes levels, everything else stays
+    assert_eq!(
+        d.patch_nested_key().to_json(false),
+        r#"{"x[]":1,"":2,"p[$q]":{"":3,"k[0]":4},"m":{"n":5}}"#
+    );
+    d.do_not_nest_key(Some(true));
+    assert_eq!(
+        d.patch_nested_key().to_json(false),
+        r#"{"x[]":1,"":2,"p[$q].":3,"p[$q].k[0]":4,"m.n":5}"#
+    );
+}
+
+#[test]
+fn a_dot_in_a_bracket_key_separates_keys() {
+    // documented in Docs/data.md: not as in PHP, where `x.y` would be one key
+    let mut d = Data::new();
+    d.set("k", "x.y");
+    d.set("a[$k]", 1);
+    d.set("a[x.z]", 2);
+    assert_eq!(d.get("a").unwrap().to_json(false), r#"{"x":{"y":1,"z":2}}"#);
+}
