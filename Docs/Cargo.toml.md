@@ -26,11 +26,26 @@ There are no dependencies: only the Rust standard library is used.
 | `cargo run --release -- Input.rax Output.json` | Builds and runs in one step. The arguments after `--` go to the program. |
 | `cargo install --path .` | Installs `tokenize` into `~/.cargo/bin`. |
 
+### 64-bit ARM (aarch64) Linux
+
+```sh
+rustup target add aarch64-unknown-linux-musl     # once
+cargo build --release --target aarch64-unknown-linux-musl
+```
+
+The result is `target/aarch64-unknown-linux-musl/release/tokenize`. It can be built on an x86_64 machine without an ARM
+compiler: `.cargo/config.toml` selects Rust's own linker. The program is static, so it needs no glibc and runs on
+any 64-bit ARM Linux. The config is only read when `cargo` runs inside `Rust/tokenize`.
+
+To run it on an x86_64 machine, use an emulator (`qemu-aarch64` from Debian's `qemu-user` package):
+`qemu-aarch64 target/aarch64-unknown-linux-musl/release/tokenize Input.rax`.
+
 ## Files
 
 ```
 /Application/Rust/tokenize/
 ├── Cargo.toml
+├── .cargo/config.toml   linker for the ARM build
 ├── src/
 │   ├── lib.rs       library entry           → lib.rs.md
 │   ├── main.rs      the program             → main.rs.md

@@ -1,0 +1,4 @@
+# 64-bit ARM Linux: cargo build --release --target aarch64-unknown-linux-musl
+# Rust's own linker is enough (no ARM gcc), and the program is static: it runs on any distribution.
+[target.aarch64-unknown-linux-musl]
+linker = "rust-lld"
