@@ -2,7 +2,7 @@
 use crate::value::Value;
 
 /// Default deepest nesting of calls, arrays, parentheses, ternaries and operator chains in one expression.
-/// Config `limit.expression.depth` changes it for the thread that runs the interpreter.
+/// `Options::nesting` (`-limit.nesting=`) changes it for the thread that tokenizes.
 pub const MAX_EXPR_DEPTH: usize = 1024;
 
 thread_local! {
@@ -15,7 +15,7 @@ pub fn expr_limit() -> usize { LIMIT.with(|l| l.get()) }
 /// Sets the expression nesting limit of the current thread.
 pub fn set_expr_limit(n: usize) { LIMIT.with(|l| l.set(n)); }
 
-pub fn too_deep() -> String { format!("expression nested deeper than {} levels", expr_limit()) }
+pub fn too_deep() -> String { format!("expression nested deeper than {} levels (raise it with -limit.nesting=)", expr_limit()) }
 
 thread_local! {
     /// Lowest stack address the recursion may reach on this thread (0: not guarded), and the stack size for the message.
@@ -38,11 +38,11 @@ pub fn guard_stack(size: usize) {
 }
 
 /// Every recursion (statements, blocks, expressions, the tokenizer) checks here, so a stack that is too small for the
-/// limits (`-limit.stack.size=1M` with deep nesting) gives an error instead of aborting the program.
+/// limits (`-limit.memory=1M` with deep nesting) gives an error instead of aborting the program.
 pub fn stack_check() -> Result<(), String> {
     let (floor, size) = FLOOR.with(|f| f.get());
     if floor != 0 && stack_addr() < floor {
-        return Err(format!("nested too deeply for the {} stack (raise limit.stack.size)", show_size(size)));
+        return Err(format!("nested too deeply for the {} stack (raise it with -limit.memory=, e.g. -limit.memory=64M)", show_size(size)));
     }
     Ok(())
 }

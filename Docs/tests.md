@@ -58,8 +58,10 @@ These run the built `tokenize` program.
 | Test | Checks |
 |---|---|
 | `cli_no_arguments_prints_usage` | No input → usage text, exit code 2. |
-| `cli_tokenize_compiles_to_json_on_stdout_or_into_a_file` | Same output as the library; `-tokenize` is rejected as an unknown option. `--compact` gives one line, in any position. Writing to a file prints nothing. Missing, bad and empty inputs fail with the right message. |
-| `cli_input_and_output_options` | `-input[]=` / `-output[]=` with several files; an output equal to the input; a count mismatch; unknown options (`--compakt`, `-compile`). |
+| `cli_tokenize_compiles_to_json_on_stdout_or_into_a_file` | Same output as the library; `-tokenize` is rejected as an unknown option. `-compact` gives one line, in any position. Writing to a file prints nothing. Missing, bad and empty inputs fail with the right message. |
+| `cli_limit_memory_sets_the_stack_size` | Every way to write a `-limit.memory=` size gives the same output; 1000 nested calls fail cleanly on 1 MB and work on 256 MB; missing, invalid, too small, too large and repeated sizes are errors. |
+| `cli_limit_nesting_sets_the_nesting_limit` | 1500 nested calls or arrays fail by default and work with `-limit.nesting=2000`; a lower limit works; a too small stack is still an error; missing, invalid, out of range and repeated numbers are errors. |
+| `cli_input_and_output_options` | `-input[]=` / `-output[]=` with several files; an output equal to the input; a count mismatch; unknown options (`-compakt`, `-compile`). |
 
 ### Bug fixes (new)
 

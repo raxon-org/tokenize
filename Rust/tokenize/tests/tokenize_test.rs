@@ -2,7 +2,7 @@
 //! errors_test.rs, and its -tokenize command line tests (the program is `tokenize`, without a -tokenize option).
 mod common;
 use common::json;
-use raxon_tokenize::{compile, compile_file, Value};
+use raxon_tokenize::{compile, compile_file, parse_size, Value};
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -209,7 +209,7 @@ fn fails(c: Cli, code: i32, want: &str) {
 #[test]
 fn cli_no_arguments_prints_usage() {
     fails(cli(&[]), 2, "usage: tokenize <input.rax>");
-    fails(cli(&["--compact"]), 2, "usage:");
+    fails(cli(&["-compact"]), 2, "usage:");
 }
 
 #[test]
@@ -223,12 +223,12 @@ fn cli_tokenize_compiles_to_json_on_stdout_or_into_a_file() {
     fails(cli(&["-tokenize", &p("t.rax")]), 1, "unknown option '-tokenize'");
     assert_eq!(pretty.out.trim_end(), compile("hi {{$a = 1}}\n{{foo(2)}}").unwrap().to_json(true));
     assert!(pretty.out.lines().count() > 20);
-    let compact = cli(&[&p("t.rax"), "--compact"]);
+    let compact = cli(&[&p("t.rax"), "-compact"]);
     assert_eq!(compact.out.trim_end().lines().count(), 1);
-    assert_eq!(cli(&["--compact", &p("t.rax")]).out, compact.out);
+    assert_eq!(cli(&["-compact", &p("t.rax")]).out, compact.out);
     // a file: nothing on stdout, the json in the file
     let out = d.join("t.json");
-    let c = cli(&[&p("t.rax"), out.to_str().unwrap(), "--compact"]);
+    let c = cli(&[&p("t.rax"), out.to_str().unwrap(), "-compact"]);
     assert_eq!((c.code, c.out.as_str()), (Some(0), ""));
     assert_eq!(std::fs::read_to_string(&out).unwrap() + "\n", compact.out);
     let c = cli(&[&p("t.rax"), out.to_str().unwrap()]);
@@ -236,7 +236,7 @@ fn cli_tokenize_compiles_to_json_on_stdout_or_into_a_file() {
     assert_eq!(std::fs::read_to_string(&out).unwrap(), pretty.out.trim_end());
     // errors
     fails(cli(&[]), 2, "usage: tokenize");
-    fails(cli(&["--compact"]), 2, "usage:");
+    fails(cli(&["-compact"]), 2, "usage:");
     fails(cli(&[&p("nope.rax")]), 1, "nope.rax");
     fails(cli(&[&p("bad.rax")]), 1, "unterminated tag at line 1, column 1");
     fails(cli(&[&p("empty.rax")]), 1, "empty tag");
@@ -244,17 +244,74 @@ fn cli_tokenize_compiles_to_json_on_stdout_or_into_a_file() {
 }
 
 #[test]
+fn cli_limit_memory_sets_the_stack_size() {
+    let deep = format!("{{{{{}1{}}}}}", "f(".repeat(1000), ")".repeat(1000));
+    let d = tmp("cli_memory", &[("a.rax", "a {{$x}}"), ("deep.rax", &deep)]);
+    let p = |f: &str| d.join(f).to_string_lossy().to_string();
+    let plain = cli(&[&p("a.rax")]);
+    assert_eq!(plain.code, Some(0), "{}", plain.err);
+    // every way to write a size, before or after the input: the same json
+    for size in ["1M", "64M", "64mb", "2048K", "1048576", "1G"] {
+        let c = cli(&[&format!("-limit.memory={size}"), &p("a.rax")]);
+        assert_eq!((c.code, &c.out), (Some(0), &plain.out), "{size}: {}", c.err);
+    }
+    assert_eq!(cli(&[&p("a.rax"), "-limit.memory=64M"]).out, plain.out);
+    // the size is really used: 1000 nested calls do not fit in 1 MB, and that is an error, not a crash
+    fails(cli(&["-limit.memory=1M", &p("deep.rax")]), 1, "nested too deeply for the 1 MB stack (raise it with -limit.memory=");
+    let c = cli(&["-limit.memory=256M", &p("deep.rax"), "-compact"]);
+    assert_eq!(c.code, Some(0), "{}", c.err);
+
+    for bad in ["-limit.memory", "-limit.memory="] { fails(cli(&[bad, &p("a.rax")]), 1, "-limit.memory needs a size"); }
+    for bad in ["abc", "M", "-1M", "1.5G", "10P", "6 4M"] { fails(cli(&[&format!("-limit.memory={bad}"), &p("a.rax")]), 1, "invalid memory size"); }
+    for bad in ["0", "1023K", "64"] { fails(cli(&[&format!("-limit.memory={bad}"), &p("a.rax")]), 1, "is too small (minimum 1M)"); }
+    for bad in ["99999999999G", "99999999T", "99999999999999999999999"] { fails(cli(&[&format!("-limit.memory={bad}"), &p("a.rax")]), 1, "is too large"); }
+    // whether 1 TB can be had depends on the system, so only the reading of it is checked
+    for size in ["1T", "1t", "1TB", "1024G"] { assert_eq!(parse_size(size), Ok(1 << 40), "{size}"); }
+    // a size the system cannot give is an error too
+    fails(cli(&["-limit.memory=4000000000G", &p("a.rax")]), 1, "cannot start the tokenizer thread");
+    fails(cli(&["-limit.memory=64M", "-limit.memory=32M", &p("a.rax")]), 1, "-limit.memory= was given twice");
+    fails(cli(&["-limit.memoryy=64M", &p("a.rax")]), 1, "unknown option");
+    fails(cli(&["-memory=64M", &p("a.rax")]), 1, "unknown option"); // the name before -limit.memory
+    fails(cli(&["--compact", &p("a.rax")]), 1, "unknown option '--compact'"); // the name before -compact
+}
+
+#[test]
+fn cli_limit_nesting_sets_the_nesting_limit() {
+    let calls = |n: usize| format!("{{{{{}1{}}}}}", "f(".repeat(n), ")".repeat(n));
+    let arrays = |n: usize| format!("{{{{$a = {}1{}}}}}", "[".repeat(n), "]".repeat(n));
+    let d = tmp("cli_nesting", &[("a.rax", "a {{$x}}"), ("calls.rax", &calls(1500)), ("arrays.rax", &arrays(1500)), ("three.rax", "{{f(f(f(1)))}}")]);
+    let p = |f: &str| d.join(f).to_string_lossy().to_string();
+    for f in ["calls.rax", "arrays.rax"] {
+        fails(cli(&[&p(f)]), 1, "nested deeper than 1024 levels (raise it with -limit.nesting=)");
+        let c = cli(&["-limit.nesting=2000", &p(f), "-compact"]);
+        assert_eq!(c.code, Some(0), "{f}: {}", c.err);
+        // allowed by the limit but not by the stack: still an error, not a crash
+        fails(cli(&[&p(f), "-limit.nesting=100000", "-limit.memory=1M"]), 1, "nested too deeply for the 1 MB stack");
+    }
+    // lowering works too
+    fails(cli(&["-limit.nesting=2", &p("three.rax")]), 1, "nested deeper than 2 levels");
+    let plain = cli(&[&p("three.rax")]);
+    assert_eq!(cli(&["-limit.nesting=10", &p("three.rax")]).out, plain.out);
+
+    for bad in ["-limit.nesting", "-limit.nesting="] { fails(cli(&[bad, &p("a.rax")]), 1, "-limit.nesting needs a number"); }
+    for bad in ["0", "-1", "100001", "1.5", "2K", "abc", "99999999999999999999999"] {
+        fails(cli(&[&format!("-limit.nesting={bad}"), &p("a.rax")]), 1, "needs a whole number from 1 to 100000");
+    }
+    fails(cli(&["-limit.nesting=5", "-limit.nesting=6", &p("a.rax")]), 1, "-limit.nesting= was given twice");
+}
+
+#[test]
 fn cli_input_and_output_options() {
     let d = tmp("cli_io", &[("a.rax", "a {{$x}}"), ("b.rax", "b {{1 + 2}}")]);
     let p = |f: &str| d.join(f).to_string_lossy().to_string();
     let (j1, j2) = (p("a.json"), p("b.json"));
-    let c = cli(&[&format!("-input[]={}", p("a.rax")), &format!("-input[]={}", p("b.rax")), &format!("-output[]={j1}"), &format!("-output[]={j2}"), "--compact"]);
+    let c = cli(&[&format!("-input[]={}", p("a.rax")), &format!("-input[]={}", p("b.rax")), &format!("-output[]={j1}"), &format!("-output[]={j2}"), "-compact"]);
     assert_eq!(c.code, Some(0), "{}", c.err);
-    assert_eq!(std::fs::read_to_string(&j1).unwrap() + "\n", cli(&[&p("a.rax"), "--compact"]).out);
-    assert_eq!(std::fs::read_to_string(&j2).unwrap() + "\n", cli(&[&p("b.rax"), "--compact"]).out);
+    assert_eq!(std::fs::read_to_string(&j1).unwrap() + "\n", cli(&[&p("a.rax"), "-compact"]).out);
+    assert_eq!(std::fs::read_to_string(&j2).unwrap() + "\n", cli(&[&p("b.rax"), "-compact"]).out);
     fails(cli(&[&p("a.rax"), &p("a.rax")]), 1, "is also the input file");
     fails(cli(&[&format!("-input[]={}", p("a.rax")), &format!("-input[]={}", p("b.rax")), &format!("-output={j1}")]), 1, "2 input file(s) but 1 output file(s)");
-    fails(cli(&[&p("a.rax"), "--compakt"]), 1, "unknown option '--compakt'");
+    fails(cli(&[&p("a.rax"), "-compakt"]), 1, "unknown option '-compakt'");
     fails(cli(&["-compile", &p("a.rax")]), 1, "unknown option '-compile'");
 }
 

@@ -7,5 +7,6 @@ pub mod parser;
 mod stack;
 pub mod value;
 
-pub use parser::{compile, compile_file};
+pub use parser::{compile, compile_file, compile_file_with, Options};
+pub use stack::{parse_size, MIN_STACK_SIZE, STACK_SIZE};
 pub use value::Value;

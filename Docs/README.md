@@ -12,7 +12,7 @@ cd /Application/Rust/tokenize
 ~/.cargo/bin/cargo build --release
 
 ./target/release/tokenize Input.rax Output.json      # pretty JSON into a file
-./target/release/tokenize Input.rax --compact        # one line of JSON on stdout
+./target/release/tokenize Input.rax -compact        # one line of JSON on stdout
 ```
 
 All commands and options are described in [main.rs.md](main.rs.md).

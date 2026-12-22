@@ -2,9 +2,28 @@
 use crate::expr::*;
 use crate::value::Value;
 
-pub fn compile_file(path: &str) -> Result<Value, String> {
+pub fn compile_file(path: &str) -> Result<Value, String> { compile_file_with(path, &Options::default()) }
+
+/// What `compile_file_with` can change.
+#[derive(Debug, Clone)]
+pub struct Options {
+    /// Stack of the tokenizer thread, in bytes (see `parse_size`).
+    pub stack_size: usize,
+    /// Deepest nesting of calls and arrays in one tag.
+    pub nesting: usize,
+}
+
+impl Default for Options {
+    fn default() -> Self { Options { stack_size: crate::stack::STACK_SIZE, nesting: MAX_EXPR_DEPTH } }
+}
+
+/// `compile_file` with other limits.
+pub fn compile_file_with(path: &str, options: &Options) -> Result<Value, String> {
     let src = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
-    compile(&src)
+    crate::stack::with_stack(options.stack_size, || {
+        set_expr_limit(options.nesting); // the limit is per thread: this is the thread that tokenizes
+        compile_inner(&src)
+    })
 }
 
 /// Compiles on a thread with a large stack, so the nesting cap (1024 levels by default) is safe on any caller thread.

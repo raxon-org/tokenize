@@ -8,11 +8,11 @@ nesting limit and the stack guard.
 
 | Function | Line | Description |
 |---|---|---|
-| `tokenize(c: &[char], info: &TagInfo, unknown: bool) -> Result<Vec<Value>, String>` | 230 | Splits `c` into tokens. `unknown = true` means method tokens get placeholder positions (see [Method](#method)). |
-| `value_of(raw: &str, info, unknown) -> Result<Value, String>` | 162 | Returns `{"string": raw, "array": tokenize(raw)}`. This is the shape of every expression, value and argument. |
-| `split_args(c) -> Result<Vec<String>, String>` | 126 | Splits method arguments on top-level commas. Text inside quotes and `()`, `[]`, `{}` is kept together, and spaces are kept in the raw text. One trailing comma is allowed (`f(1, 2,)`, as in PHP), and `f()` has no arguments. An empty argument anywhere else (`f(1,,2)`, `f(,1)`) gives the error `empty argument`. |
-| `is_keyword(word) -> bool` | 157 | `as`, `and`, `or`, `xor`, `instanceof`, `true`, `false`, `null` (any case): words that stay words before a parenthesis with a space in between (see [Method](#method)). |
-| `find_close(c, open) -> Option<usize>` | 95 | Index of the bracket that closes the `(`, `[` or `{` at `open`. Quotes are skipped. |
+| `tokenize(c: &[char], info: &TagInfo, unknown: bool) -> Result<Vec<Value>, String>` | 277 | Splits `c` into tokens. `unknown = true` means method tokens get placeholder positions (see [Method](#method)). |
+| `value_of(raw: &str, info, unknown) -> Result<Value, String>` | 190 | Returns `{"string": raw, "array": tokenize(raw)}`. This is the shape of every expression, value and argument. |
+| `split_args(c) -> Result<Vec<String>, String>` | 154 | Splits method arguments on top-level commas. Text inside quotes and `()`, `[]`, `{}` is kept together, and spaces are kept in the raw text. One trailing comma is allowed (`f(1, 2,)`, as in PHP), and `f()` has no arguments. An empty argument anywhere else (`f(1,,2)`, `f(,1)`) gives the error `empty argument`. |
+| `is_keyword(word) -> bool` | 185 | `as`, `and`, `or`, `xor`, `instanceof`, `true`, `false`, `null` (any case): words that stay words before a parenthesis with a space in between (see [Method](#method)). |
+| `find_close(c, open) -> Option<usize>` | 123 | Index of the bracket that closes the `(`, `[` or `{` at `open`. Quotes are skipped. |
 | `var_name_end(c, s) -> usize` | 56 | Where a variable name that starts at `s` ends (see [Variable](#variable)). |
 | `is_ident(ch) -> bool` | 92 | A name character: letter, digit, `_`, `.` or `\`. |
 | `obj(items) -> Value` | 78 | Builds an object `Value` from `(key, value)` pairs, keeping their order. |
@@ -161,9 +161,9 @@ crashing the program:
 
 | Item | Line | Description |
 |---|---|---|
-| `MAX_EXPR_DEPTH` | 6 | 1024: default deepest nesting of method calls and arrays. |
-| `expr_limit()` / `set_expr_limit(n)` | 14 / 16 | Read or change the limit **for the current thread**. Note: `compile()` runs on its own new thread, so calling `set_expr_limit` before `compile()` has no effect on it. Only a direct call to `expr::tokenize` uses it. |
-| `too_deep()` | 18 | The message `expression nested deeper than 1024 levels`. |
+| `MAX_EXPR_DEPTH` | 6 | 1024: default deepest nesting of method calls and arrays. [`-limit.nesting=`](main.rs.md#arguments-and-options) changes it. |
+| `expr_limit()` / `set_expr_limit(n)` | 14 / 16 | Read or change the limit **for the current thread**. Note: `compile()` runs on its own new thread, so calling `set_expr_limit` before `compile()` has no effect on it. Only a direct call to `expr::tokenize` uses it; for a file, use `compile_file_with` and `Options::nesting`. |
+| `too_deep()` | 18 | The message `expression nested deeper than 1024 levels (raise it with -limit.nesting=)`. |
 | `guard_stack(size)` | 35 | Called first on a new thread with a `size`-byte stack. Marks how low the stack may go, keeping a safety margin (a quarter of the stack, at most 1 MB). |
 | `stack_check()` | 42 | Fails before the stack runs out. Called on every level of recursion. |
 | `struct Nest` | 66 | Counts the current depth. The count is restored on every exit, also after an error. |
@@ -183,5 +183,5 @@ Inside a tag, [parser.rs](parser.rs.md) adds ` (line L, column C)` to these.
 | `empty argument in <name>(...)` | A method call with an empty argument: `f(1,,2)`, `f(,1)`, `f(,)`. |
 | `unterminated \u{...} escape: write \u{41}` | `"\u{41"` with no `}`. |
 | `invalid \u{<hex>} escape: not a Unicode character (use \u{0} to \u{10FFFF}, no surrogates)` | Out of range, a surrogate, or not hex. |
-| `expression nested deeper than 1024 levels` | More than 1024 nested calls or arrays. |
-| `nested too deeply for the <N> MB stack (raise limit.stack.size)` | The stack guard fired before the depth limit did. With the default stack this doesn't happen. `limit.stack.size` is an option of the full `raxon_rax` compiler, not of this program. |
+| `expression nested deeper than <N> levels (raise it with -limit.nesting=)` | More nested calls or arrays than the limit, 1024 by default. |
+| `nested too deeply for the <N> MB stack (raise it with -limit.memory=, e.g. -limit.memory=64M)` | The stack guard fired before the depth limit did. With the default stack this doesn't happen, only with a small `-limit.memory=` or a high `-limit.nesting=`. |

@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)] // no unsafe Rust in this program; the compiler rejects any that is added
 //! `tokenize`: the tokenize mode of `raxon_rax`, on its own. Compiles `.rax` files to json.
 
-use raxon_tokenize::compile_file;
+use raxon_tokenize::{compile_file_with, parse_size, Options};
 
 fn die(msg: String) -> ! { eprintln!("error: {msg}"); std::process::exit(1) }
 
@@ -17,11 +17,15 @@ fn emit(text: &str) {
     }
 }
 
-const USAGE: &str = "usage: tokenize <input.rax> [output.json] [--compact]   (compile to json: to the output file, or stdout)
-       the input and output can also be options: -input=a.rax -output=a.json, or several: -input[]=a.rax -input[]=b.rax -output[]=a.json -output[]=b.json";
+const USAGE: &str = "usage: tokenize <input.rax> [output.json] [-compact] [-limit.memory=64M] [-limit.nesting=1024]   (compile to json: to the output file, or stdout)
+       the input and output can also be options: -input=a.rax -output=a.json, or several: -input[]=a.rax -input[]=b.rax -output[]=a.json -output[]=b.json
+       -limit.memory=<size> sets the stack size: bytes or with a K, M, G or T suffix, at least 1M
+       -limit.nesting=<number> sets how deep calls and arrays may nest: 1 to 100000 (default 1024)";
 
 /// Most values `-input` and `-output` can take.
-const MAX_FILES: usize = 1024;
+const MAX_FILES: usize = 4096;
+/// Highest number `-limit.nesting=` accepts.
+const MAX_NESTING: usize = 100_000;
 
 /// The values of an option given as `-name=a` (once) or `-name[]=a -name[]=b` (several): `-input`, `-output`.
 struct Files { name: &'static str, items: Vec<String>, single: bool, array: bool }
@@ -104,14 +108,29 @@ fn check_counts(inputs: &Files, outputs: &Files) {
     }
 }
 
-/// Compiles each input to json, into its output file or onto stdout. `--compact` prints one line.
+/// Compiles each input to json, into its output file or onto stdout. `-compact` prints one line,
+/// `-limit.memory=` sets the stack size of the tokenizer thread, `-limit.nesting=` how deep calls and arrays may nest.
 fn tokenize(args: &[String]) {
     let (mut inputs, mut outputs) = (Files::file("input"), Files::file("output"));
     let mut positional = vec![];
     let mut compact = false;
+    let (mut memory, mut nesting): (Option<usize>, Option<usize>) = (None, None);
     for a in args {
         match a.as_str() {
-            "--compact" => compact = true,
+            "-compact" => compact = true,
+            "-limit.memory" | "-limit.memory=" => die("-limit.memory needs a size, e.g. -limit.memory=64M".into()),
+            a if a.starts_with("-limit.memory=") => {
+                if memory.is_some() { die("-limit.memory= was given twice".into()); }
+                memory = Some(parse_size(&a["-limit.memory=".len()..]).unwrap_or_else(|e| die(e)));
+            }
+            "-limit.nesting" | "-limit.nesting=" => die("-limit.nesting needs a number, e.g. -limit.nesting=2048".into()),
+            a if a.starts_with("-limit.nesting=") => {
+                if nesting.is_some() { die("-limit.nesting= was given twice".into()); }
+                nesting = match a["-limit.nesting=".len()..].parse::<usize>() {
+                    Ok(n) if (1..=MAX_NESTING).contains(&n) => Some(n),
+                    _ => die(format!("-limit.nesting= needs a whole number from 1 to {MAX_NESTING}, as in -limit.nesting=2048")),
+                };
+            }
             a if inputs.take(a) || outputs.take(a) => {}
             f if f.starts_with('-') && f.len() > 1 => die(format!("unknown option '{f}'")),
             f => positional.push(f.to_string()),
@@ -125,9 +144,11 @@ fn tokenize(args: &[String]) {
     }
     check_counts(&inputs, &outputs);
     check_overwrites(&outputs, &inputs);
+    let defaults = Options::default();
+    let options = Options { stack_size: memory.unwrap_or(defaults.stack_size), nesting: nesting.unwrap_or(defaults.nesting) };
     // every input is compiled before anything is written: an error in a later file leaves no partial output behind
     let jsons: Vec<String> = inputs.items.iter()
-        .map(|file| compile_file(file).map(|v| v.to_json(!compact)).unwrap_or_else(|e| die(e)))
+        .map(|file| compile_file_with(file, &options).map(|v| v.to_json(!compact)).unwrap_or_else(|e| die(e)))
         .collect();
     for (n, json) in jsons.into_iter().enumerate() {
         match outputs.items.get(n) {

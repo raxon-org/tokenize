@@ -18,6 +18,10 @@ modules and re-exports the main functions. It forbids `unsafe` code in the whole
 |---|---|
 | `raxon_tokenize::compile(source: &str) -> Result<Value, String>` | Tokenize a source string. |
 | `raxon_tokenize::compile_file(path: &str) -> Result<Value, String>` | Read a file and tokenize it. |
+| `raxon_tokenize::compile_file_with(path: &str, options: &Options) -> Result<Value, String>` | `compile_file` with other limits. |
+| `raxon_tokenize::Options` | The limits: `stack_size` (bytes) and `nesting`. Start from `Options::default()`. |
+| `raxon_tokenize::parse_size(s: &str) -> Result<usize, String>` | Reads a size such as `64M` into bytes. |
+| `raxon_tokenize::STACK_SIZE`, `MIN_STACK_SIZE` | The default and the smallest stack size. |
 | `raxon_tokenize::Value` | The result tree. Call `.to_json(pretty)` to get the JSON text. |
 
 ## Using it from another crate
