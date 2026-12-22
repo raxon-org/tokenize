@@ -72,7 +72,7 @@ The program is `tokenize`; the library crate is `raxon_tokenize`.
 
 ## Bug fixes compared to the original
 
-The tokenizer fixes these bugs of `raxon_rax -tokenize`. It also adds four
+The tokenizer fixes these bugs of `raxon_rax -tokenize`. It also adds five
 things, listed below the table. For all other input the JSON is byte-for-byte the same as the original's.
 
 | # | Input | Original `raxon_rax` | Now | Where |
@@ -100,6 +100,7 @@ Added, where the original gives an expression of loose symbols:
 - **Assigning with a bit operator**, `{{$a |= 1}}`, also `&=`, `^=`, `<<=` and `>>=`: a variable with that `operator`,
   and one symbol inside an expression.
 - **One symbol for `<>`, `?->` and `...`**: these were `<` `>`, `?` `->` and three dots. See [expr.rs](expr.rs.md#symbol).
+- **Comments in a tag**, `{{$a = 1 /* x */}}`, also `//` and `#`: skipped. See [parser.rs](parser.rs.md#comments-in-a-tag).
 
 Of the sample files in `Input/Rax`, only four come out different: `Input.rax` and `Require.rax` use Windows line
 endings (fix 8), `Array.rax` assigns to an element, and `Modifier.rax` uses modifiers.

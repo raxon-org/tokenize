@@ -13,7 +13,7 @@ each tag, and builds the result: an object keyed by line number. The inside of e
 | `compile_file_with(path: &str, options: &Options) -> Result<Value, String>` | 28 | `compile_file` with other limits. |
 | `compile(source: &str) -> Result<Value, String>` | 37 | Tokenizes `source` on a big-stack thread (see [stack.rs](stack.rs.md)) and returns the result. |
 | `compile_inner(source)` | 41 | *(crate-internal)* The actual work, on the current thread. |
-| `runaway_quote(inner, info)` | 245 | *(crate-internal)* Detects `'C:\'}}`-style mistakes, to explain an error better. Only when the tag would be right with the backslash written twice, so a string such as `"\"}}"` doesn't cause the hint. |
+| `runaway_quote(inner, info)` | 301 | *(crate-internal)* Detects `'C:\'}}`-style mistakes, to explain an error better. Only when the tag would be right with the backslash written twice, so a string such as `"\"}}"` doesn't cause the hint. |
 
 ## How the source is read
 
@@ -32,6 +32,17 @@ characters, not bytes):
 - Each node is added to the array of the line where it **starts**. Lines with nothing on them don't appear at all
   (an empty line still has its `"\n"` text node, so it does appear).
 
+### Comments in a tag
+
+Comments are skipped, as in PHP: `/* … */`, and `//` or `#` up to the end of the line or the `}}` of the tag.
+
+- Each comment counts as one space. It doesn't show up in the tokens or in a `string`, but `tag`, `length` and `column` still
+  include it.
+- A tag that holds only a comment (`{{/* x */}}`) gives no node.
+- Quotes and `}}` inside `/* … */` mean nothing, so it can switch off text with tags in it.
+- `//`, `/*` and `#` inside a string are text, and `#[` doesn't start a comment.
+- Outside a tag and in a literal block there are no comments: it is all text.
+
 ### `{{literal}} … {{/literal}}`
 
 After a `{{literal}}` marker, everything up to the next `{{/literal}}` is plain text, even if it contains `{{`.
@@ -40,7 +51,7 @@ marker node. A literal block can't contain `{{/literal}}` itself.
 
 ## How a tag's kind is chosen
 
-The text between `{{` and `}}` is trimmed. Then `parse_tag` (line 366) tries these in order. The **first** that
+The text between `{{` and `}}` is trimmed. Then `parse_tag` (line 436) tries these in order. The **first** that
 fits wins:
 
 ### 1. Marker: `{{name}}` or `{{/name}}`
@@ -111,6 +122,7 @@ Errors from inside a tag get ` (line L, column C)` added, which is where the tag
 | `<path>: <system error>` | `compile_file` can't read the file. |
 | `unterminated tag at line L, column C` | A `{{` with no `}}` after it. |
 | `unterminated string in the tag at line L, column C: the string at line L2, column C2 runs past the }}` | A quote opened in the tag runs past the `}}`. If the cause is an escaped quote, it adds: `(a backslash before ' escapes it: to end a string with a backslash, write two, as in 'C:\\')`. |
+| `unterminated comment in the tag at line L, column C: the /* at line L2, column C2 has no */` | A `/*` without its `*/`. |
 | `empty tag (line L, column C)` | `{{}}` or `{{   }}`. |
 | `…; this tag runs on past a }}, as a backslash before ' escaped the quote that should have ended a string: …` | Added to a tag error when `'C:\'}}` swallowed the real end of the tag. |
 | `{{literal}} without {{/literal}} (line L, column C)` | A literal block that is never closed. |
@@ -123,9 +135,12 @@ Errors from inside a tag get ` (line L, column C)` added, which is where the tag
 
 | Function | Line | What it does |
 |---|---|---|
-| `find_literal_end(c, j)` | 146 | Where the next `{{/literal}}` starts. |
-| `push(out, line, node)` | 169 | Adds a node to the array of its line. |
-| `flush_text(...)` | 176 | Turns the collected text into a single- or multi-line text node. |
-| `unterminated_tag(...)` | 288 | Builds the "unterminated tag / string" message. |
-| `find_tag_end(c, j)` | 342 | Index of the `}}` that closes a tag, skipping quoted strings. |
-| `parse_tag(inner, info)` | 366 | Picks marker / method / variable / expression and builds that node. |
+| `find_literal_end(c, j)` | 152 | Where the next `{{/literal}}` starts. |
+| `comment_end(c, j)` | 177 | Whether a comment starts at `j`, and where it ends. |
+| `line_comment_end(c, j)` | 190 | Where a `//` or `#` comment ends. |
+| `without_comments(inner)` | 197 | The inside of a tag with a space for each comment. |
+| `push(out, line, node)` | 225 | Adds a node to the array of its line. |
+| `flush_text(...)` | 232 | Turns the collected text into a single- or multi-line text node. |
+| `unterminated_tag(...)` | 344 | Builds the "unterminated tag / string" message. |
+| `find_tag_end(c, j)` | 408 | Index of the `}}` that closes a tag, skipping quoted strings and comments. |
+| `parse_tag(inner, info)` | 436 | Picks marker / method / variable / expression and builds that node. |

@@ -1359,3 +1359,78 @@ fn not_equal_nullsafe_and_spread_are_one_symbol() {
     assert_eq!(expr_mods("{{$x ? $a|>f:1 : 2}}"), ["f(1)"]);
     assert_eq!(expr_mods("{{$a|>f:$b ?-> c}}"), ["f($b)"]);
 }
+
+#[test]
+fn comments_in_a_tag_are_skipped() {
+    for (src, want) in [
+        ("{{$x = 1 /* it's \"x */ + 2}}", "1 + 2"),
+        ("{{$x = 1 // it's}}", "1"),
+        ("{{$x = 1 # (it's}}", "1"),
+        ("{{$x = 1 // one\n + 2 # two\r\n + 3}}", "1 + 2 + 3"),
+        ("{{/* a */ $x /* b */ = /* c */ 1 /**/}}", "1"),
+        ("{{1/* }} */+ 2}}", "1 + 2"),
+        ("{{foo/* */bar}}", "foo bar"),
+        // text in a string is no comment
+        (
+            "{{$x = 'http://a' . \"/* # */\"}}",
+            "'http://a' . \"/* # */\"",
+        ),
+        ("{{$x = 'it\\'s // x' // y}}", "'it\\'s // x'"),
+        // and these are operators
+        ("{{$a / 2 * 3}}", "$a / 2 * 3"),
+        ("{{#[a]}}", "# [a]"),
+    ] {
+        assert_eq!(tokens(src), want, "{src}");
+    }
+    // the tag keeps its text and size, `string` has a space for each comment
+    let v = first("{{$a = 1/* x */+ 2}}");
+    assert_eq!(ty_at(&v, &["tag"]), "{{$a = 1/* x */+ 2}}");
+    assert_eq!(v.get_path(&["length"]), Some(&Value::Int(20)));
+    assert_eq!(ty_at(&v, &["variable", "value", "string"]), "1 + 2");
+    // every kind of tag
+    let v = first("{{f(1, /* two, */ 3) // x}}");
+    assert_eq!(ty_at(&v, &["method", "name"]), "f");
+    assert!(v.get_path(&["method", "argument", "2"]).is_none());
+    assert_eq!(ty_at(&first("{{/if // x}}"), &["marker", "name"]), "if");
+    assert_eq!(expr_mods("{{$a|>f:1 /* : 2 */ : 3}}"), ["f(1,3)"]);
+}
+
+#[test]
+fn a_tag_with_only_a_comment_gives_no_node() {
+    let v = compile("a{{/* it's\n }} */}}b{{// x}}\n{{# y}}c").unwrap();
+    let at = |line: &str, n: &str| ty_at(&v, &[line, n, "text"]);
+    assert_eq!((at("1", "0"), at("2", "0")), ("a".into(), "b".into()));
+    assert_eq!((at("2", "1"), at("3", "0")), ("\n".into(), "c".into()));
+    assert_eq!(
+        v.get_path(&["2", "0", "column", "start"]),
+        Some(&Value::Int(9))
+    );
+    assert_eq!(
+        v.get_path(&["3", "0", "column", "start"]),
+        Some(&Value::Int(8))
+    );
+    assert_eq!(compile("{{/* x */}}").unwrap().to_json(false), "{}");
+    // without a comment it is still an error
+    has(compile_err("{{ }}"), "empty tag");
+}
+
+#[test]
+fn a_comment_without_an_end_is_an_error() {
+    has(
+        compile_err("a\n{{$x = 1 /* }} b"),
+        "unterminated comment in the tag at line 2, column 1: the /* at line 2, column 10 has no */",
+    );
+    has(compile_err("{{1 /*/ }}"), "unterminated comment");
+    has(compile_err("{{1 // x"), "unterminated tag at line 1");
+    // a quote in a comment does not start a string
+    has(
+        compile_err("{{/* it's */ 'x}}"),
+        "the string at line 1, column 14 runs past",
+    );
+    // a missing value is not hidden by a comment
+    has(compile_err("{{$a = /* 1 */}}"), "missing value after '='");
+    // text outside a tag and in a literal block has no comments
+    let v = compile("// a /* {{literal}}/* {{# x}}{{/literal}}").unwrap();
+    assert_eq!(ty_at(&v, &["1", "0", "text"]), "// a /* ");
+    assert_eq!(ty_at(&v, &["1", "2", "text"]), "/* {{# x}}");
+}

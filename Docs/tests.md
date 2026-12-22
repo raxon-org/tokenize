@@ -100,6 +100,9 @@ nearby cases that already worked still do.
 | `a_dot_after_a_number_that_ends_in_a_dot_joins` | `1. . 2` and `1..'x'` are `1.0`, a dot and a value. |
 | `a_long_number_is_read_in_linear_time` | 60,000 digits followed by 60,000 times `.1` give an error within 3 seconds. |
 | `not_equal_nullsafe_and_spread_are_one_symbol` | `<>`, `?->` and `...`; `?->` is part of a modifier's argument and doesn't start a ternary. |
+| `comments_in_a_tag_are_skipped` | `/* … */`, `//` and `#` in every kind of tag, holding quotes, brackets and `}}`; `tag` and `length` keep them; in a string they are text. |
+| `a_tag_with_only_a_comment_gives_no_node` | The text around it keeps the right lines and columns; `{{ }}` is still an error. |
+| `a_comment_without_an_end_is_an_error` | The error names the `/*`; a quote in a comment starts no string; text and literal blocks have no comments. |
 
 ## Comparing with the original compiler
 

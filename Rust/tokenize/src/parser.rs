@@ -73,10 +73,16 @@ pub(crate) fn compile_inner(source: &str) -> Result<Value, String> {
                 start: sc,
                 end: col,
             };
-            let kind = parse_tag(&c[i + 2..end], &info).map_err(|e| {
+            let inner = without_comments(&c[i + 2..end]);
+            // a tag that holds only a comment gives no node
+            if inner.len() < end - i - 2 && inner.iter().all(|x| x.is_whitespace()) {
+                i = end + 2;
+                continue;
+            }
+            let kind = parse_tag(&inner, &info).map_err(|e| {
                 let mut m = format!("{e} (line {sl}, column {sc})");
                 // `{{'C:\'}} it's {{1}}`: the escaped quote kept the string open past `}}` until a later quote closed it
-                let inner: String = c[i + 2..end].iter().collect();
+                let inner: String = inner.iter().collect();
                 if let Some(q) = runaway_quote(&inner, &info) {
                     m.push_str(&format!("; this tag runs on past a }}}}, as a backslash before {q} escaped the quote that should have ended a string: to end a string with a backslash, write two, as in {q}C:\\\\{q}"));
                 }
@@ -164,6 +170,56 @@ fn find_literal_end(c: &[char], mut j: usize) -> Option<usize> {
         j += 1;
     }
     None
+}
+
+/// Whether a comment starts at `j` (outside a string), and where it ends, as in PHP: `/* ... */`, or `//` and `#` up to
+/// the end of the line or the `}}` of the tag. `#[` is not a comment. `Some(None)` is a `/*` without its `*/`.
+fn comment_end(c: &[char], j: usize) -> Option<Option<usize>> {
+    match (c[j], c.get(j + 1)) {
+        ('/', Some('*')) => Some(
+            (j + 2..c.len().saturating_sub(1))
+                .find(|&k| c[k] == '*' && c[k + 1] == '/')
+                .map(|k| k + 2),
+        ),
+        ('/', Some('/')) => Some(Some(line_comment_end(c, j))),
+        ('#', next) if next != Some(&'[') => Some(Some(line_comment_end(c, j))),
+        _ => None,
+    }
+}
+
+fn line_comment_end(c: &[char], j: usize) -> usize {
+    (j..c.len())
+        .find(|&k| matches!(c[k], '\n' | '\r') || (c[k] == '}' && c.get(k + 1) == Some(&'}')))
+        .unwrap_or(c.len())
+}
+
+/// The inside of a tag with every comment replaced by a space, so that nothing after this has to know about them.
+fn without_comments(inner: &[char]) -> Vec<char> {
+    let mut out = Vec::with_capacity(inner.len());
+    let mut quote: Option<char> = None;
+    let mut j = 0;
+    while j < inner.len() {
+        if quote.is_none() {
+            if let Some(end) = comment_end(inner, j) {
+                out.push(' ');
+                j = end.unwrap_or(inner.len());
+                continue;
+            }
+        }
+        let ch = inner[j];
+        out.push(ch);
+        match quote {
+            Some(_) if ch == '\\' => {
+                j += 1;
+                out.extend(inner.get(j));
+            }
+            Some(q) if ch == q => quote = None,
+            None if ch == '\'' || ch == '"' => quote = Some(ch),
+            _ => {}
+        }
+        j += 1;
+    }
+    out
 }
 
 fn push(out: &mut Vec<(usize, Vec<Value>)>, line: usize, node: Value) {
@@ -284,7 +340,7 @@ pub(crate) fn runaway_quote(inner: &str, info: &TagInfo) -> Option<char> {
 
 /// Why the tag starting at `c[i]` (`{{`, at `line`/`col`) never closes. When a `}}` follows but a string opened in the
 /// tag runs past it (its closing quote escaped, as in `{{'C:\'}}`), the error names the string and, for a backslash
-/// before a quote, says how to end a string with a backslash.
+/// before a quote, says how to end a string with a backslash. A `/*` without its `*/` is named as well.
 fn unterminated_tag(c: &[char], i: usize, line: usize, col: usize) -> String {
     let plain = format!("unterminated tag at line {line}, column {col}");
     let Some(close) = (i + 2..c.len().saturating_sub(1)).find(|&j| c[j] == '}' && c[j + 1] == '}')
@@ -319,11 +375,21 @@ fn unterminated_tag(c: &[char], i: usize, line: usize, col: usize) -> String {
                     escaped_quote = false;
                 }
             }
-            None => {
-                if c[j] == '\'' || c[j] == '"' {
-                    quote = Some((c[j], j));
+            None => match comment_end(c, j) {
+                Some(Some(end)) => {
+                    j = end;
+                    continue;
                 }
-            }
+                Some(None) => {
+                    let (sl, sc) = at(j);
+                    return format!("unterminated comment in the tag at line {line}, column {col}: the /* at line {sl}, column {sc} has no */");
+                }
+                None => {
+                    if c[j] == '\'' || c[j] == '"' {
+                        quote = Some((c[j], j));
+                    }
+                }
+            },
         }
         j += 1;
     }
@@ -338,7 +404,7 @@ fn unterminated_tag(c: &[char], i: usize, line: usize, col: usize) -> String {
     msg
 }
 
-/// Index of the `}}` that closes a tag, skipping quoted text.
+/// Index of the `}}` that closes a tag, skipping quoted text and comments.
 fn find_tag_end(c: &[char], mut j: usize) -> Option<usize> {
     let mut quote: Option<char> = None;
     while j < c.len() {
@@ -351,6 +417,10 @@ fn find_tag_end(c: &[char], mut j: usize) -> Option<usize> {
                 }
             }
             None => {
+                if let Some(end) = comment_end(c, j) {
+                    j = end?;
+                    continue;
+                }
                 if c[j] == '\'' || c[j] == '"' {
                     quote = Some(c[j]);
                 } else if c[j] == '}' && c.get(j + 1) == Some(&'}') {

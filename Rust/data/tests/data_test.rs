@@ -730,3 +730,43 @@ fn an_append_counts_only_plain_numbers() {
         }
     }
 }
+
+#[test]
+fn a_bool_as_a_key_is_one_or_zero() {
+    let mut d = Data::new();
+    d.set("yes", true);
+    d.set("no", false);
+    d.set("a[$yes]", "y");
+    d.set("a[$no]", "n");
+    assert_eq!(d.get("a").unwrap().to_json(false), r#"{"1":"y","0":"n"}"#);
+    // the text `true` is not a bool
+    d.set("text", "true");
+    d.set("a[$text]", "t");
+    assert_eq!(d.get("a.true"), Some(&Value::from("t")));
+    // documented in Docs/data.md: a dot separates keys, also that of a float
+    d.set("f", 1.7);
+    d.set("b[$f]", 1);
+    assert_eq!(d.get("b").unwrap().to_json(false), r#"{"1":{"7":1}}"#);
+}
+
+#[test]
+fn appending_many_items_is_fast() {
+    // copying every key for each append took 2.7 seconds for 8000 items in a release build
+    for flat in [false, true] {
+        let mut d = Data::new();
+        d.do_not_nest_key(Some(flat));
+        let start = std::time::Instant::now();
+        for i in 0..3000 {
+            d.set("l[]", i);
+        }
+        assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+        assert_eq!(d.index("l"), 3000);
+        assert_eq!(d.get("l.2999"), Some(&Value::Int(2999)));
+    }
+    // a list counts its items
+    let mut d = Data::new();
+    d.set("l", Value::array(vec![]));
+    d.set("l[]", 1);
+    d.set("l[]", 2);
+    assert_eq!(d.data().to_json(false), r#"{"l":[1,2]}"#);
+}

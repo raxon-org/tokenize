@@ -11,7 +11,7 @@ tokenizer doesn't use this crate. Run its tests with `cargo test` in `/Applicati
 |---|---|
 | `a.b.c` | The key `c` in `b` in `a`. Missing levels are created. Empty parts are skipped: `a..b` is `a.b`. |
 | `a[b][c]` | The same as `a.b.c`. |
-| `a[$k]` | The value of `k` in the same data as the key. When `k` isn't set, is null or is empty, the key is `""`, as in PHP. |
+| `a[$k]` | The value of `k` in the same data as the key. When `k` isn't set, is null or is empty, the key is `""`, as in PHP. `true` is the key `1` and `false` is `0`, also as in PHP. |
 | `a[]` | Append: the highest number among the keys, plus one, or `0` without a number, as in PHP. Named keys don't count, and `01` and `+7` are named keys. `a[b][]` and `a[][x]` work too. |
 
 `get`, `get_mut`, `has`, `delete` and `extract` take only the dotted form.
@@ -28,6 +28,8 @@ set("a[$k]", 1)      →  {"a":{"x":{"y":1}}}
 ```
 
 This is intended. PHP is different: there `$a[$k] = 1` makes one key, `x.y`.
+
+The same goes for a float: with `k` set to `1.7`, `a[$k]` is `a.1.7`. PHP drops the decimals and uses the key `1`.
 
 ### Lists
 

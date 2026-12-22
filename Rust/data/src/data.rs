@@ -13,8 +13,23 @@ fn value_to_key(v: Option<&Value>) -> String {
         Some(Value::String(s)) => s.to_string(),
         Some(Value::Int(i)) => i.to_string(),
         Some(Value::Float(f)) => f.to_string(),
-        Some(Value::Bool(b)) => b.to_string(),
+        // as in PHP, where `$a[true]` is `$a[1]`
+        Some(Value::Bool(b)) => i64::from(*b).to_string(),
         _ => String::new(),
+    }
+}
+
+/// `key` as an int, only when written the usual way, as in PHP: not `01`, `+7` or `-0`.
+fn int_key(key: &str) -> Option<i64> {
+    let digits = key.strip_prefix('-').unwrap_or(key);
+    let plain = key == "0"
+        || (!digits.is_empty()
+            && !digits.starts_with('0')
+            && digits.bytes().all(|b| b.is_ascii_digit()));
+    if plain {
+        key.parse().ok()
+    } else {
+        None
     }
 }
 
@@ -397,29 +412,24 @@ impl Data {
 
     /// `None` when the largest int is already a key.
     fn next_index(&self, path: &[&str]) -> Option<i64> {
-        let mut keys: Vec<String> = self
-            .data
-            .get_path(path)
-            .map(|v| v.entries().into_iter().map(|(k, _)| k).collect())
-            .unwrap_or_default();
+        // no copies of the keys: they made appending to a long list take most of its time
+        let mut highest = match self.data.get_path(path) {
+            Some(Value::Array(a)) => (a.len() as i64).checked_sub(1).filter(|n| *n >= 0),
+            Some(Value::Object(o)) => o.iter().filter_map(|(k, _)| int_key(k)).max(),
+            _ => None,
+        };
         if self.do_not_nest_key {
-            // the items of `a` are flat keys here: `a.0`, `a.1.x` (one item, however many keys it has)
+            // the items of `a` are flat keys here: `a.0`, `a.1.x`
             let prefix = path.iter().map(|p| format!("{p}.")).collect::<String>();
             if let (Value::Object(o), false) = (&self.data, path.is_empty()) {
-                let mut seen = std::collections::HashSet::new();
-                keys.extend(
-                    o.iter()
-                        .filter_map(|(k, _)| k.strip_prefix(&prefix))
-                        .map(|rest| rest.split('.').next().unwrap_or(rest))
-                        .filter(|k| seen.insert(*k))
-                        .map(str::to_string),
-                );
+                let flat = o
+                    .iter()
+                    .filter_map(|(k, _)| k.strip_prefix(&prefix))
+                    .filter_map(|rest| int_key(rest.split('.').next().unwrap_or(rest)))
+                    .max();
+                highest = highest.max(flat);
             }
         }
-        let highest = keys
-            .iter()
-            .filter_map(|k| k.parse::<i64>().ok().filter(|n| n.to_string() == *k))
-            .max();
         match highest {
             Some(n) => n.checked_add(1),
             None => Some(0),
