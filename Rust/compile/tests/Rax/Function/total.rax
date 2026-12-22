@@ -1,0 +1,7 @@
+{{function($list)}}
+{{$sum = 0}}
+{{foreach($list as $item)}}
+{{$sum += $item}}
+{{/foreach}}
+{{return $sum}}
+{{/function}}

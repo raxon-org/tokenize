@@ -38,6 +38,12 @@ pub fn compile(source: &str) -> Result<Value, String> {
     crate::stack::with_big_stack(|| compile_inner(source))
 }
 
+/// Compiles on the current thread, with the limit of `expr::set_expr_limit` and the guard of `expr::guard_stack`. For a
+/// program that runs the tokenizer on a thread of its own; `compile` is the safe choice on any other thread.
+pub fn compile_here(source: &str) -> Result<Value, String> {
+    compile_inner(source)
+}
+
 pub(crate) fn compile_inner(source: &str) -> Result<Value, String> {
     // a UTF-8 byte order mark (saved by some Windows editors) is not text: it would show up in the first text node
     // and shift every column on line 1
@@ -336,6 +342,21 @@ pub(crate) fn runaway_quote(inner: &str, info: &TagInfo) -> Option<char> {
         j += 1;
     }
     None
+}
+
+/// `runaway_quote` for a whole tag, `{{` and `}}` included, as in the `tag` of a node: the quote to name in an error
+/// about that tag.
+pub fn runaway_quote_in(tag: &str) -> Option<char> {
+    let inner = tag.strip_prefix("{{")?.strip_suffix("}}")?;
+    let c: Vec<char> = inner.chars().collect();
+    let info = TagInfo {
+        tag: tag.to_string(),
+        line: 0,
+        length: 0,
+        start: 0,
+        end: 0,
+    };
+    runaway_quote(&without_comments(&c).iter().collect::<String>(), &info)
 }
 
 /// Why the tag starting at `c[i]` (`{{`, at `line`/`col`) never closes. When a `}}` follows but a string opened in the

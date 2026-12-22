@@ -1,0 +1,8 @@
+{{// string.concat($a, $b, ...): the texts one after the other}}
+{{function($text)}}
+{{$out = ''}}
+{{foreach($arguments as $argument)}}
+{{$out .= $argument}}
+{{/foreach}}
+{{return $out}}
+{{/function}}

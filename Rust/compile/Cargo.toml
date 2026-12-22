@@ -1,0 +1,16 @@
+[package]
+name = "raxon_compile"
+version = "0.1.6"
+edition = "2021"
+description = "Compiles and runs Raxon .rax templates"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "compile"
+path = "src/main.rs"
+
+[dependencies]
+raxon_data = { path = "../data" }
+raxon_tokenize = { path = "../tokenize" }

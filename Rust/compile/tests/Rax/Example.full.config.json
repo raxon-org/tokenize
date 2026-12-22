@@ -1,0 +1,24 @@
+{
+    "controller": {
+        "name": "main",
+        "title": "Main",
+        "dir": { "view": "View/" }
+    },
+    "app": {
+        "name": "Raxon",
+        "version": "1.0.0",
+        "debug": false,
+        "languages": ["en", "nl"]
+    },
+    "block": {
+        "script": "script",
+        "badge": "badge"
+    },
+    "limit": {
+        "stack": { "size": "256M" },
+        "call": { "depth": 4096 },
+        "expression": { "depth": 1024 },
+        "string": { "size": "256M" },
+        "steps": 5000000
+    }
+}

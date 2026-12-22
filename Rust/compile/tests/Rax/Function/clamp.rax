@@ -1,0 +1,9 @@
+{{function($value, $min, $max)}}
+{{if($value < $min)}}
+{{return $min}}
+{{/if}}
+{{if($value > $max)}}
+{{return $max}}
+{{/if}}
+{{return $value}}
+{{/function}}

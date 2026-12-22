@@ -5,6 +5,8 @@
 
 Source: `/Application/Rust/tokenize`
 
+To run a template instead, use the program `compile`: see [its documentation](../compile/README.md).
+
 ## Quick start
 
 ```sh

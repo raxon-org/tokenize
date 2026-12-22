@@ -1,0 +1,4 @@
+{{function($tag, $attribute = [])}}
+{{$name = $attribute.name ?? ''}}
+{{return ['tag' => $tag, 'attribute' => $attribute, 'selector' => $tag + '[name="' + $name + '"]']}}
+{{/function}}

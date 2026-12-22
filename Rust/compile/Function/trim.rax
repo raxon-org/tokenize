@@ -1,0 +1,21 @@
+{{// as PHP: only space, tab, line feed, carriage return, NUL and vertical tab}}
+{{function($text)}}
+{{$text = '' . $text}}
+{{$space = [' ' => true, "\t" => true, "\n" => true, "\r" => true, "\0" => true, "\x0B" => true]}}
+{{$start = 0}}
+{{$end = length($text)}}
+{{while($start < $end && ($space[$text[$start]] ?? false))}}
+{{$start++}}
+{{/while}}
+{{while($end > $start && ($space[$text[$end - 1]] ?? false))}}
+{{$end--}}
+{{/while}}
+{{if($start == 0 && $end == length($text))}}
+{{return $text}}
+{{/if}}
+{{$out = ''}}
+{{for($i = $start; $i < $end; $i++)}}
+{{$out .= $text[$i]}}
+{{/for}}
+{{return $out}}
+{{/function}}

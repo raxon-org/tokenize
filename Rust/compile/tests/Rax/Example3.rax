@@ -1,0 +1,1000 @@
+{{RAX}}
+Example 3: a long tour of the rax language
+==========================================
+{{$title = 'Raxon'}}
+{{$version = 3}}
+{{$pi = 3.14159}}
+{{$debug = false}}
+{{$nothing = null}}
+title={{$title}} version={{$version}} pi={{$pi}} debug={{$debug}} nothing=[{{$nothing}}]
+types: {{type($title)}} {{type($version)}} {{type($pi)}} {{type($debug)}} {{type($nothing)}} {{type([1])}} {{type(['a' => 1])}}
+arithmetic: {{1 + 2 * 3}} {{(1 + 2) * 3}} {{10 / 4}} {{10 / 5}} {{10 % 4}} {{-3 + 5}} {{2.5 * 2}}
+int64: {{9223372036854775807}} overflow={{9223372036854775807 + 1}}
+strings: {{'a' + 'b'}} {{'x' . 'y'}} {{upper('abc')}} {{lower('ABC')}} {{length('héllo')}} [{{trim('  hi  ')}}]
+logic: {{true && false}} {{false || true}} {{!true}} {{null ?? 'default'}} {{1 < 2 ? 'yes' : 'no'}}
+compare: {{1 == 1.0}} {{1 === 1.0}} {{'a' < 'b'}} {{2 >= 3}} {{1 != 2}}
+casts: {{(int)'42' + 1}} {{(float)3}} {{(string)7 . '!'}} {{(bool)0}}
+{{$count = 0}}
+{{$count++}}
+{{$count += 10}}
+{{$count *= 2}}
+{{$count -= 1}}
+{{$text = 'ab'}}
+{{$text .= 'cd'}}
+{{$unset ??= 'fallback'}}
+assignments: count={{$count}} text={{$text}} unset={{$unset}}
+{{$user = ['name' => 'Ada', 'age' => 42, 'address' => ['city' => 'Utrecht', 'zip' => '3511']]}}
+nested: {{$user.name}} lives in {{$user.address.city}} ({{$user.address.zip}})
+{{$user.address.country = 'NL'}}
+{{$deep.a.b.c = 'created'}}
+dotted set: {{$user.address.country}} {{$deep.a.b.c}} {{json($deep)}}
+{{$first = 1}}
+{{$second = 2}}
+{{if($first > $second)}}
+  first is bigger
+{{elseif($first == $second)}}
+  they are equal
+{{else}}
+  second is bigger
+{{/if}}
+--- section 1 ---
+{{$k = 1}}
+{{$list = [$k, $k + 1, $k * 2, $k * $k, -$k]}}
+{{$map = ['id' => $k, 'name' => 'item-' + $k, 'ratio' => $k / 4, 'even' => $k % 2 == 0, 'tags' => ['a', 'b']]}}
+list: {{join($list)}} (count {{count($list)}}, total {{total($list)}})
+map: {{json($map)}}
+{{foreach($list as $i => $v)}}
+  [{{$i}}] {{$v}} squared={{square($v)}} clamped={{clamp($v, 0, 10)}}
+{{/foreach}}
+{{foreach($map as $key => $value)}}
+  {{$key}} => {{$value}}
+{{/foreach}}
+{{if($k % 15 == 0)}}
+  fizzbuzz
+{{elseif($k % 5 == 0)}}
+  buzz
+{{elseif($k % 3 == 0)}}
+  fizz
+{{else}}
+  plain {{$k}}
+{{/if}}
+{{for($j = 0; $j < 3; $j++)}}
+  row {{$j}}: {{$j * $k}}
+{{/for}}
+{{$n = $k}}
+{{$steps = 0}}
+{{while($n != 1 && $steps < 20)}}
+{{if($n % 2 == 0)}}
+{{$n = $n / 2}}
+{{else}}
+{{$n = $n * 3 + 1}}
+{{/if}}
+{{$steps++}}
+{{/while}}
+collatz({{$k}}) reaches {{$n}} after {{$steps}} steps
+{{badge($k % 2 == 0 ? 'even' : 'odd')}}section 1{{/badge}}
+{{$k > 3 && $k < 8 ? 'middle' : 'edge'}}
+--- section 2 ---
+{{$k = 2}}
+{{$list = [$k, $k + 1, $k * 2, $k * $k, -$k]}}
+{{$map = ['id' => $k, 'name' => 'item-' + $k, 'ratio' => $k / 4, 'even' => $k % 2 == 0, 'tags' => ['a', 'b']]}}
+list: {{join($list)}} (count {{count($list)}}, total {{total($list)}})
+map: {{json($map)}}
+{{foreach($list as $i => $v)}}
+  [{{$i}}] {{$v}} squared={{square($v)}} clamped={{clamp($v, 0, 10)}}
+{{/foreach}}
+{{foreach($map as $key => $value)}}
+  {{$key}} => {{$value}}
+{{/foreach}}
+{{if($k % 15 == 0)}}
+  fizzbuzz
+{{elseif($k % 5 == 0)}}
+  buzz
+{{elseif($k % 3 == 0)}}
+  fizz
+{{else}}
+  plain {{$k}}
+{{/if}}
+{{for($j = 0; $j < 3; $j++)}}
+  row {{$j}}: {{$j * $k}}
+{{/for}}
+{{$n = $k}}
+{{$steps = 0}}
+{{while($n != 1 && $steps < 20)}}
+{{if($n % 2 == 0)}}
+{{$n = $n / 2}}
+{{else}}
+{{$n = $n * 3 + 1}}
+{{/if}}
+{{$steps++}}
+{{/while}}
+collatz({{$k}}) reaches {{$n}} after {{$steps}} steps
+{{badge($k % 2 == 0 ? 'even' : 'odd')}}section 2{{/badge}}
+{{$k > 3 && $k < 8 ? 'middle' : 'edge'}}
+--- section 3 ---
+{{$k = 3}}
+{{$list = [$k, $k + 1, $k * 2, $k * $k, -$k]}}
+{{$map = ['id' => $k, 'name' => 'item-' + $k, 'ratio' => $k / 4, 'even' => $k % 2 == 0, 'tags' => ['a', 'b']]}}
+list: {{join($list)}} (count {{count($list)}}, total {{total($list)}})
+map: {{json($map)}}
+{{foreach($list as $i => $v)}}
+  [{{$i}}] {{$v}} squared={{square($v)}} clamped={{clamp($v, 0, 10)}}
+{{/foreach}}
+{{foreach($map as $key => $value)}}
+  {{$key}} => {{$value}}
+{{/foreach}}
+{{if($k % 15 == 0)}}
+  fizzbuzz
+{{elseif($k % 5 == 0)}}
+  buzz
+{{elseif($k % 3 == 0)}}
+  fizz
+{{else}}
+  plain {{$k}}
+{{/if}}
+{{for($j = 0; $j < 3; $j++)}}
+  row {{$j}}: {{$j * $k}}
+{{/for}}
+{{$n = $k}}
+{{$steps = 0}}
+{{while($n != 1 && $steps < 20)}}
+{{if($n % 2 == 0)}}
+{{$n = $n / 2}}
+{{else}}
+{{$n = $n * 3 + 1}}
+{{/if}}
+{{$steps++}}
+{{/while}}
+collatz({{$k}}) reaches {{$n}} after {{$steps}} steps
+{{badge($k % 2 == 0 ? 'even' : 'odd')}}section 3{{/badge}}
+{{$k > 3 && $k < 8 ? 'middle' : 'edge'}}
+--- section 4 ---
+{{$k = 4}}
+{{$list = [$k, $k + 1, $k * 2, $k * $k, -$k]}}
+{{$map = ['id' => $k, 'name' => 'item-' + $k, 'ratio' => $k / 4, 'even' => $k % 2 == 0, 'tags' => ['a', 'b']]}}
+list: {{join($list)}} (count {{count($list)}}, total {{total($list)}})
+map: {{json($map)}}
+{{foreach($list as $i => $v)}}
+  [{{$i}}] {{$v}} squared={{square($v)}} clamped={{clamp($v, 0, 10)}}
+{{/foreach}}
+{{foreach($map as $key => $value)}}
+  {{$key}} => {{$value}}
+{{/foreach}}
+{{if($k % 15 == 0)}}
+  fizzbuzz
+{{elseif($k % 5 == 0)}}
+  buzz
+{{elseif($k % 3 == 0)}}
+  fizz
+{{else}}
+  plain {{$k}}
+{{/if}}
+{{for($j = 0; $j < 3; $j++)}}
+  row {{$j}}: {{$j * $k}}
+{{/for}}
+{{$n = $k}}
+{{$steps = 0}}
+{{while($n != 1 && $steps < 20)}}
+{{if($n % 2 == 0)}}
+{{$n = $n / 2}}
+{{else}}
+{{$n = $n * 3 + 1}}
+{{/if}}
+{{$steps++}}
+{{/while}}
+collatz({{$k}}) reaches {{$n}} after {{$steps}} steps
+{{badge($k % 2 == 0 ? 'even' : 'odd')}}section 4{{/badge}}
+{{$k > 3 && $k < 8 ? 'middle' : 'edge'}}
+--- section 5 ---
+{{$k = 5}}
+{{$list = [$k, $k + 1, $k * 2, $k * $k, -$k]}}
+{{$map = ['id' => $k, 'name' => 'item-' + $k, 'ratio' => $k / 4, 'even' => $k % 2 == 0, 'tags' => ['a', 'b']]}}
+list: {{join($list)}} (count {{count($list)}}, total {{total($list)}})
+map: {{json($map)}}
+{{foreach($list as $i => $v)}}
+  [{{$i}}] {{$v}} squared={{square($v)}} clamped={{clamp($v, 0, 10)}}
+{{/foreach}}
+{{foreach($map as $key => $value)}}
+  {{$key}} => {{$value}}
+{{/foreach}}
+{{if($k % 15 == 0)}}
+  fizzbuzz
+{{elseif($k % 5 == 0)}}
+  buzz
+{{elseif($k % 3 == 0)}}
+  fizz
+{{else}}
+  plain {{$k}}
+{{/if}}
+{{for($j = 0; $j < 3; $j++)}}
+  row {{$j}}: {{$j * $k}}
+{{/for}}
+{{$n = $k}}
+{{$steps = 0}}
+{{while($n != 1 && $steps < 20)}}
+{{if($n % 2 == 0)}}
+{{$n = $n / 2}}
+{{else}}
+{{$n = $n * 3 + 1}}
+{{/if}}
+{{$steps++}}
+{{/while}}
+collatz({{$k}}) reaches {{$n}} after {{$steps}} steps
+{{badge($k % 2 == 0 ? 'even' : 'odd')}}section 5{{/badge}}
+{{$k > 3 && $k < 8 ? 'middle' : 'edge'}}
+--- section 6 ---
+{{$k = 6}}
+{{$list = [$k, $k + 1, $k * 2, $k * $k, -$k]}}
+{{$map = ['id' => $k, 'name' => 'item-' + $k, 'ratio' => $k / 4, 'even' => $k % 2 == 0, 'tags' => ['a', 'b']]}}
+list: {{join($list)}} (count {{count($list)}}, total {{total($list)}})
+map: {{json($map)}}
+{{foreach($list as $i => $v)}}
+  [{{$i}}] {{$v}} squared={{square($v)}} clamped={{clamp($v, 0, 10)}}
+{{/foreach}}
+{{foreach($map as $key => $value)}}
+  {{$key}} => {{$value}}
+{{/foreach}}
+{{if($k % 15 == 0)}}
+  fizzbuzz
+{{elseif($k % 5 == 0)}}
+  buzz
+{{elseif($k % 3 == 0)}}
+  fizz
+{{else}}
+  plain {{$k}}
+{{/if}}
+{{for($j = 0; $j < 3; $j++)}}
+  row {{$j}}: {{$j * $k}}
+{{/for}}
+{{$n = $k}}
+{{$steps = 0}}
+{{while($n != 1 && $steps < 20)}}
+{{if($n % 2 == 0)}}
+{{$n = $n / 2}}
+{{else}}
+{{$n = $n * 3 + 1}}
+{{/if}}
+{{$steps++}}
+{{/while}}
+collatz({{$k}}) reaches {{$n}} after {{$steps}} steps
+{{badge($k % 2 == 0 ? 'even' : 'odd')}}section 6{{/badge}}
+{{$k > 3 && $k < 8 ? 'middle' : 'edge'}}
+--- section 7 ---
+{{$k = 7}}
+{{$list = [$k, $k + 1, $k * 2, $k * $k, -$k]}}
+{{$map = ['id' => $k, 'name' => 'item-' + $k, 'ratio' => $k / 4, 'even' => $k % 2 == 0, 'tags' => ['a', 'b']]}}
+list: {{join($list)}} (count {{count($list)}}, total {{total($list)}})
+map: {{json($map)}}
+{{foreach($list as $i => $v)}}
+  [{{$i}}] {{$v}} squared={{square($v)}} clamped={{clamp($v, 0, 10)}}
+{{/foreach}}
+{{foreach($map as $key => $value)}}
+  {{$key}} => {{$value}}
+{{/foreach}}
+{{if($k % 15 == 0)}}
+  fizzbuzz
+{{elseif($k % 5 == 0)}}
+  buzz
+{{elseif($k % 3 == 0)}}
+  fizz
+{{else}}
+  plain {{$k}}
+{{/if}}
+{{for($j = 0; $j < 3; $j++)}}
+  row {{$j}}: {{$j * $k}}
+{{/for}}
+{{$n = $k}}
+{{$steps = 0}}
+{{while($n != 1 && $steps < 20)}}
+{{if($n % 2 == 0)}}
+{{$n = $n / 2}}
+{{else}}
+{{$n = $n * 3 + 1}}
+{{/if}}
+{{$steps++}}
+{{/while}}
+collatz({{$k}}) reaches {{$n}} after {{$steps}} steps
+{{badge($k % 2 == 0 ? 'even' : 'odd')}}section 7{{/badge}}
+{{$k > 3 && $k < 8 ? 'middle' : 'edge'}}
+--- section 8 ---
+{{$k = 8}}
+{{$list = [$k, $k + 1, $k * 2, $k * $k, -$k]}}
+{{$map = ['id' => $k, 'name' => 'item-' + $k, 'ratio' => $k / 4, 'even' => $k % 2 == 0, 'tags' => ['a', 'b']]}}
+list: {{join($list)}} (count {{count($list)}}, total {{total($list)}})
+map: {{json($map)}}
+{{foreach($list as $i => $v)}}
+  [{{$i}}] {{$v}} squared={{square($v)}} clamped={{clamp($v, 0, 10)}}
+{{/foreach}}
+{{foreach($map as $key => $value)}}
+  {{$key}} => {{$value}}
+{{/foreach}}
+{{if($k % 15 == 0)}}
+  fizzbuzz
+{{elseif($k % 5 == 0)}}
+  buzz
+{{elseif($k % 3 == 0)}}
+  fizz
+{{else}}
+  plain {{$k}}
+{{/if}}
+{{for($j = 0; $j < 3; $j++)}}
+  row {{$j}}: {{$j * $k}}
+{{/for}}
+{{$n = $k}}
+{{$steps = 0}}
+{{while($n != 1 && $steps < 20)}}
+{{if($n % 2 == 0)}}
+{{$n = $n / 2}}
+{{else}}
+{{$n = $n * 3 + 1}}
+{{/if}}
+{{$steps++}}
+{{/while}}
+collatz({{$k}}) reaches {{$n}} after {{$steps}} steps
+{{badge($k % 2 == 0 ? 'even' : 'odd')}}section 8{{/badge}}
+{{$k > 3 && $k < 8 ? 'middle' : 'edge'}}
+--- section 9 ---
+{{$k = 9}}
+{{$list = [$k, $k + 1, $k * 2, $k * $k, -$k]}}
+{{$map = ['id' => $k, 'name' => 'item-' + $k, 'ratio' => $k / 4, 'even' => $k % 2 == 0, 'tags' => ['a', 'b']]}}
+list: {{join($list)}} (count {{count($list)}}, total {{total($list)}})
+map: {{json($map)}}
+{{foreach($list as $i => $v)}}
+  [{{$i}}] {{$v}} squared={{square($v)}} clamped={{clamp($v, 0, 10)}}
+{{/foreach}}
+{{foreach($map as $key => $value)}}
+  {{$key}} => {{$value}}
+{{/foreach}}
+{{if($k % 15 == 0)}}
+  fizzbuzz
+{{elseif($k % 5 == 0)}}
+  buzz
+{{elseif($k % 3 == 0)}}
+  fizz
+{{else}}
+  plain {{$k}}
+{{/if}}
+{{for($j = 0; $j < 3; $j++)}}
+  row {{$j}}: {{$j * $k}}
+{{/for}}
+{{$n = $k}}
+{{$steps = 0}}
+{{while($n != 1 && $steps < 20)}}
+{{if($n % 2 == 0)}}
+{{$n = $n / 2}}
+{{else}}
+{{$n = $n * 3 + 1}}
+{{/if}}
+{{$steps++}}
+{{/while}}
+collatz({{$k}}) reaches {{$n}} after {{$steps}} steps
+{{badge($k % 2 == 0 ? 'even' : 'odd')}}section 9{{/badge}}
+{{$k > 3 && $k < 8 ? 'middle' : 'edge'}}
+--- section 10 ---
+{{$k = 10}}
+{{$list = [$k, $k + 1, $k * 2, $k * $k, -$k]}}
+{{$map = ['id' => $k, 'name' => 'item-' + $k, 'ratio' => $k / 4, 'even' => $k % 2 == 0, 'tags' => ['a', 'b']]}}
+list: {{join($list)}} (count {{count($list)}}, total {{total($list)}})
+map: {{json($map)}}
+{{foreach($list as $i => $v)}}
+  [{{$i}}] {{$v}} squared={{square($v)}} clamped={{clamp($v, 0, 10)}}
+{{/foreach}}
+{{foreach($map as $key => $value)}}
+  {{$key}} => {{$value}}
+{{/foreach}}
+{{if($k % 15 == 0)}}
+  fizzbuzz
+{{elseif($k % 5 == 0)}}
+  buzz
+{{elseif($k % 3 == 0)}}
+  fizz
+{{else}}
+  plain {{$k}}
+{{/if}}
+{{for($j = 0; $j < 3; $j++)}}
+  row {{$j}}: {{$j * $k}}
+{{/for}}
+{{$n = $k}}
+{{$steps = 0}}
+{{while($n != 1 && $steps < 20)}}
+{{if($n % 2 == 0)}}
+{{$n = $n / 2}}
+{{else}}
+{{$n = $n * 3 + 1}}
+{{/if}}
+{{$steps++}}
+{{/while}}
+collatz({{$k}}) reaches {{$n}} after {{$steps}} steps
+{{badge($k % 2 == 0 ? 'even' : 'odd')}}section 10{{/badge}}
+{{$k > 3 && $k < 8 ? 'middle' : 'edge'}}
+--- section 11 ---
+{{$k = 11}}
+{{$list = [$k, $k + 1, $k * 2, $k * $k, -$k]}}
+{{$map = ['id' => $k, 'name' => 'item-' + $k, 'ratio' => $k / 4, 'even' => $k % 2 == 0, 'tags' => ['a', 'b']]}}
+list: {{join($list)}} (count {{count($list)}}, total {{total($list)}})
+map: {{json($map)}}
+{{foreach($list as $i => $v)}}
+  [{{$i}}] {{$v}} squared={{square($v)}} clamped={{clamp($v, 0, 10)}}
+{{/foreach}}
+{{foreach($map as $key => $value)}}
+  {{$key}} => {{$value}}
+{{/foreach}}
+{{if($k % 15 == 0)}}
+  fizzbuzz
+{{elseif($k % 5 == 0)}}
+  buzz
+{{elseif($k % 3 == 0)}}
+  fizz
+{{else}}
+  plain {{$k}}
+{{/if}}
+{{for($j = 0; $j < 3; $j++)}}
+  row {{$j}}: {{$j * $k}}
+{{/for}}
+{{$n = $k}}
+{{$steps = 0}}
+{{while($n != 1 && $steps < 20)}}
+{{if($n % 2 == 0)}}
+{{$n = $n / 2}}
+{{else}}
+{{$n = $n * 3 + 1}}
+{{/if}}
+{{$steps++}}
+{{/while}}
+collatz({{$k}}) reaches {{$n}} after {{$steps}} steps
+{{badge($k % 2 == 0 ? 'even' : 'odd')}}section 11{{/badge}}
+{{$k > 3 && $k < 8 ? 'middle' : 'edge'}}
+--- section 12 ---
+{{$k = 12}}
+{{$list = [$k, $k + 1, $k * 2, $k * $k, -$k]}}
+{{$map = ['id' => $k, 'name' => 'item-' + $k, 'ratio' => $k / 4, 'even' => $k % 2 == 0, 'tags' => ['a', 'b']]}}
+list: {{join($list)}} (count {{count($list)}}, total {{total($list)}})
+map: {{json($map)}}
+{{foreach($list as $i => $v)}}
+  [{{$i}}] {{$v}} squared={{square($v)}} clamped={{clamp($v, 0, 10)}}
+{{/foreach}}
+{{foreach($map as $key => $value)}}
+  {{$key}} => {{$value}}
+{{/foreach}}
+{{if($k % 15 == 0)}}
+  fizzbuzz
+{{elseif($k % 5 == 0)}}
+  buzz
+{{elseif($k % 3 == 0)}}
+  fizz
+{{else}}
+  plain {{$k}}
+{{/if}}
+{{for($j = 0; $j < 3; $j++)}}
+  row {{$j}}: {{$j * $k}}
+{{/for}}
+{{$n = $k}}
+{{$steps = 0}}
+{{while($n != 1 && $steps < 20)}}
+{{if($n % 2 == 0)}}
+{{$n = $n / 2}}
+{{else}}
+{{$n = $n * 3 + 1}}
+{{/if}}
+{{$steps++}}
+{{/while}}
+collatz({{$k}}) reaches {{$n}} after {{$steps}} steps
+{{badge($k % 2 == 0 ? 'even' : 'odd')}}section 12{{/badge}}
+{{$k > 3 && $k < 8 ? 'middle' : 'edge'}}
+--- section 13 ---
+{{$k = 13}}
+{{$list = [$k, $k + 1, $k * 2, $k * $k, -$k]}}
+{{$map = ['id' => $k, 'name' => 'item-' + $k, 'ratio' => $k / 4, 'even' => $k % 2 == 0, 'tags' => ['a', 'b']]}}
+list: {{join($list)}} (count {{count($list)}}, total {{total($list)}})
+map: {{json($map)}}
+{{foreach($list as $i => $v)}}
+  [{{$i}}] {{$v}} squared={{square($v)}} clamped={{clamp($v, 0, 10)}}
+{{/foreach}}
+{{foreach($map as $key => $value)}}
+  {{$key}} => {{$value}}
+{{/foreach}}
+{{if($k % 15 == 0)}}
+  fizzbuzz
+{{elseif($k % 5 == 0)}}
+  buzz
+{{elseif($k % 3 == 0)}}
+  fizz
+{{else}}
+  plain {{$k}}
+{{/if}}
+{{for($j = 0; $j < 3; $j++)}}
+  row {{$j}}: {{$j * $k}}
+{{/for}}
+{{$n = $k}}
+{{$steps = 0}}
+{{while($n != 1 && $steps < 20)}}
+{{if($n % 2 == 0)}}
+{{$n = $n / 2}}
+{{else}}
+{{$n = $n * 3 + 1}}
+{{/if}}
+{{$steps++}}
+{{/while}}
+collatz({{$k}}) reaches {{$n}} after {{$steps}} steps
+{{badge($k % 2 == 0 ? 'even' : 'odd')}}section 13{{/badge}}
+{{$k > 3 && $k < 8 ? 'middle' : 'edge'}}
+--- section 14 ---
+{{$k = 14}}
+{{$list = [$k, $k + 1, $k * 2, $k * $k, -$k]}}
+{{$map = ['id' => $k, 'name' => 'item-' + $k, 'ratio' => $k / 4, 'even' => $k % 2 == 0, 'tags' => ['a', 'b']]}}
+list: {{join($list)}} (count {{count($list)}}, total {{total($list)}})
+map: {{json($map)}}
+{{foreach($list as $i => $v)}}
+  [{{$i}}] {{$v}} squared={{square($v)}} clamped={{clamp($v, 0, 10)}}
+{{/foreach}}
+{{foreach($map as $key => $value)}}
+  {{$key}} => {{$value}}
+{{/foreach}}
+{{if($k % 15 == 0)}}
+  fizzbuzz
+{{elseif($k % 5 == 0)}}
+  buzz
+{{elseif($k % 3 == 0)}}
+  fizz
+{{else}}
+  plain {{$k}}
+{{/if}}
+{{for($j = 0; $j < 3; $j++)}}
+  row {{$j}}: {{$j * $k}}
+{{/for}}
+{{$n = $k}}
+{{$steps = 0}}
+{{while($n != 1 && $steps < 20)}}
+{{if($n % 2 == 0)}}
+{{$n = $n / 2}}
+{{else}}
+{{$n = $n * 3 + 1}}
+{{/if}}
+{{$steps++}}
+{{/while}}
+collatz({{$k}}) reaches {{$n}} after {{$steps}} steps
+{{badge($k % 2 == 0 ? 'even' : 'odd')}}section 14{{/badge}}
+{{$k > 3 && $k < 8 ? 'middle' : 'edge'}}
+--- section 15 ---
+{{$k = 15}}
+{{$list = [$k, $k + 1, $k * 2, $k * $k, -$k]}}
+{{$map = ['id' => $k, 'name' => 'item-' + $k, 'ratio' => $k / 4, 'even' => $k % 2 == 0, 'tags' => ['a', 'b']]}}
+list: {{join($list)}} (count {{count($list)}}, total {{total($list)}})
+map: {{json($map)}}
+{{foreach($list as $i => $v)}}
+  [{{$i}}] {{$v}} squared={{square($v)}} clamped={{clamp($v, 0, 10)}}
+{{/foreach}}
+{{foreach($map as $key => $value)}}
+  {{$key}} => {{$value}}
+{{/foreach}}
+{{if($k % 15 == 0)}}
+  fizzbuzz
+{{elseif($k % 5 == 0)}}
+  buzz
+{{elseif($k % 3 == 0)}}
+  fizz
+{{else}}
+  plain {{$k}}
+{{/if}}
+{{for($j = 0; $j < 3; $j++)}}
+  row {{$j}}: {{$j * $k}}
+{{/for}}
+{{$n = $k}}
+{{$steps = 0}}
+{{while($n != 1 && $steps < 20)}}
+{{if($n % 2 == 0)}}
+{{$n = $n / 2}}
+{{else}}
+{{$n = $n * 3 + 1}}
+{{/if}}
+{{$steps++}}
+{{/while}}
+collatz({{$k}}) reaches {{$n}} after {{$steps}} steps
+{{badge($k % 2 == 0 ? 'even' : 'odd')}}section 15{{/badge}}
+{{$k > 3 && $k < 8 ? 'middle' : 'edge'}}
+--- section 16 ---
+{{$k = 16}}
+{{$list = [$k, $k + 1, $k * 2, $k * $k, -$k]}}
+{{$map = ['id' => $k, 'name' => 'item-' + $k, 'ratio' => $k / 4, 'even' => $k % 2 == 0, 'tags' => ['a', 'b']]}}
+list: {{join($list)}} (count {{count($list)}}, total {{total($list)}})
+map: {{json($map)}}
+{{foreach($list as $i => $v)}}
+  [{{$i}}] {{$v}} squared={{square($v)}} clamped={{clamp($v, 0, 10)}}
+{{/foreach}}
+{{foreach($map as $key => $value)}}
+  {{$key}} => {{$value}}
+{{/foreach}}
+{{if($k % 15 == 0)}}
+  fizzbuzz
+{{elseif($k % 5 == 0)}}
+  buzz
+{{elseif($k % 3 == 0)}}
+  fizz
+{{else}}
+  plain {{$k}}
+{{/if}}
+{{for($j = 0; $j < 3; $j++)}}
+  row {{$j}}: {{$j * $k}}
+{{/for}}
+{{$n = $k}}
+{{$steps = 0}}
+{{while($n != 1 && $steps < 20)}}
+{{if($n % 2 == 0)}}
+{{$n = $n / 2}}
+{{else}}
+{{$n = $n * 3 + 1}}
+{{/if}}
+{{$steps++}}
+{{/while}}
+collatz({{$k}}) reaches {{$n}} after {{$steps}} steps
+{{badge($k % 2 == 0 ? 'even' : 'odd')}}section 16{{/badge}}
+{{$k > 3 && $k < 8 ? 'middle' : 'edge'}}
+--- section 17 ---
+{{$k = 17}}
+{{$list = [$k, $k + 1, $k * 2, $k * $k, -$k]}}
+{{$map = ['id' => $k, 'name' => 'item-' + $k, 'ratio' => $k / 4, 'even' => $k % 2 == 0, 'tags' => ['a', 'b']]}}
+list: {{join($list)}} (count {{count($list)}}, total {{total($list)}})
+map: {{json($map)}}
+{{foreach($list as $i => $v)}}
+  [{{$i}}] {{$v}} squared={{square($v)}} clamped={{clamp($v, 0, 10)}}
+{{/foreach}}
+{{foreach($map as $key => $value)}}
+  {{$key}} => {{$value}}
+{{/foreach}}
+{{if($k % 15 == 0)}}
+  fizzbuzz
+{{elseif($k % 5 == 0)}}
+  buzz
+{{elseif($k % 3 == 0)}}
+  fizz
+{{else}}
+  plain {{$k}}
+{{/if}}
+{{for($j = 0; $j < 3; $j++)}}
+  row {{$j}}: {{$j * $k}}
+{{/for}}
+{{$n = $k}}
+{{$steps = 0}}
+{{while($n != 1 && $steps < 20)}}
+{{if($n % 2 == 0)}}
+{{$n = $n / 2}}
+{{else}}
+{{$n = $n * 3 + 1}}
+{{/if}}
+{{$steps++}}
+{{/while}}
+collatz({{$k}}) reaches {{$n}} after {{$steps}} steps
+{{badge($k % 2 == 0 ? 'even' : 'odd')}}section 17{{/badge}}
+{{$k > 3 && $k < 8 ? 'middle' : 'edge'}}
+--- section 18 ---
+{{$k = 18}}
+{{$list = [$k, $k + 1, $k * 2, $k * $k, -$k]}}
+{{$map = ['id' => $k, 'name' => 'item-' + $k, 'ratio' => $k / 4, 'even' => $k % 2 == 0, 'tags' => ['a', 'b']]}}
+list: {{join($list)}} (count {{count($list)}}, total {{total($list)}})
+map: {{json($map)}}
+{{foreach($list as $i => $v)}}
+  [{{$i}}] {{$v}} squared={{square($v)}} clamped={{clamp($v, 0, 10)}}
+{{/foreach}}
+{{foreach($map as $key => $value)}}
+  {{$key}} => {{$value}}
+{{/foreach}}
+{{if($k % 15 == 0)}}
+  fizzbuzz
+{{elseif($k % 5 == 0)}}
+  buzz
+{{elseif($k % 3 == 0)}}
+  fizz
+{{else}}
+  plain {{$k}}
+{{/if}}
+{{for($j = 0; $j < 3; $j++)}}
+  row {{$j}}: {{$j * $k}}
+{{/for}}
+{{$n = $k}}
+{{$steps = 0}}
+{{while($n != 1 && $steps < 20)}}
+{{if($n % 2 == 0)}}
+{{$n = $n / 2}}
+{{else}}
+{{$n = $n * 3 + 1}}
+{{/if}}
+{{$steps++}}
+{{/while}}
+collatz({{$k}}) reaches {{$n}} after {{$steps}} steps
+{{badge($k % 2 == 0 ? 'even' : 'odd')}}section 18{{/badge}}
+{{$k > 3 && $k < 8 ? 'middle' : 'edge'}}
+--- section 19 ---
+{{$k = 19}}
+{{$list = [$k, $k + 1, $k * 2, $k * $k, -$k]}}
+{{$map = ['id' => $k, 'name' => 'item-' + $k, 'ratio' => $k / 4, 'even' => $k % 2 == 0, 'tags' => ['a', 'b']]}}
+list: {{join($list)}} (count {{count($list)}}, total {{total($list)}})
+map: {{json($map)}}
+{{foreach($list as $i => $v)}}
+  [{{$i}}] {{$v}} squared={{square($v)}} clamped={{clamp($v, 0, 10)}}
+{{/foreach}}
+{{foreach($map as $key => $value)}}
+  {{$key}} => {{$value}}
+{{/foreach}}
+{{if($k % 15 == 0)}}
+  fizzbuzz
+{{elseif($k % 5 == 0)}}
+  buzz
+{{elseif($k % 3 == 0)}}
+  fizz
+{{else}}
+  plain {{$k}}
+{{/if}}
+{{for($j = 0; $j < 3; $j++)}}
+  row {{$j}}: {{$j * $k}}
+{{/for}}
+{{$n = $k}}
+{{$steps = 0}}
+{{while($n != 1 && $steps < 20)}}
+{{if($n % 2 == 0)}}
+{{$n = $n / 2}}
+{{else}}
+{{$n = $n * 3 + 1}}
+{{/if}}
+{{$steps++}}
+{{/while}}
+collatz({{$k}}) reaches {{$n}} after {{$steps}} steps
+{{badge($k % 2 == 0 ? 'even' : 'odd')}}section 19{{/badge}}
+{{$k > 3 && $k < 8 ? 'middle' : 'edge'}}
+--- section 20 ---
+{{$k = 20}}
+{{$list = [$k, $k + 1, $k * 2, $k * $k, -$k]}}
+{{$map = ['id' => $k, 'name' => 'item-' + $k, 'ratio' => $k / 4, 'even' => $k % 2 == 0, 'tags' => ['a', 'b']]}}
+list: {{join($list)}} (count {{count($list)}}, total {{total($list)}})
+map: {{json($map)}}
+{{foreach($list as $i => $v)}}
+  [{{$i}}] {{$v}} squared={{square($v)}} clamped={{clamp($v, 0, 10)}}
+{{/foreach}}
+{{foreach($map as $key => $value)}}
+  {{$key}} => {{$value}}
+{{/foreach}}
+{{if($k % 15 == 0)}}
+  fizzbuzz
+{{elseif($k % 5 == 0)}}
+  buzz
+{{elseif($k % 3 == 0)}}
+  fizz
+{{else}}
+  plain {{$k}}
+{{/if}}
+{{for($j = 0; $j < 3; $j++)}}
+  row {{$j}}: {{$j * $k}}
+{{/for}}
+{{$n = $k}}
+{{$steps = 0}}
+{{while($n != 1 && $steps < 20)}}
+{{if($n % 2 == 0)}}
+{{$n = $n / 2}}
+{{else}}
+{{$n = $n * 3 + 1}}
+{{/if}}
+{{$steps++}}
+{{/while}}
+collatz({{$k}}) reaches {{$n}} after {{$steps}} steps
+{{badge($k % 2 == 0 ? 'even' : 'odd')}}section 20{{/badge}}
+{{$k > 3 && $k < 8 ? 'middle' : 'edge'}}
+--- section 21 ---
+{{$k = 21}}
+{{$list = [$k, $k + 1, $k * 2, $k * $k, -$k]}}
+{{$map = ['id' => $k, 'name' => 'item-' + $k, 'ratio' => $k / 4, 'even' => $k % 2 == 0, 'tags' => ['a', 'b']]}}
+list: {{join($list)}} (count {{count($list)}}, total {{total($list)}})
+map: {{json($map)}}
+{{foreach($list as $i => $v)}}
+  [{{$i}}] {{$v}} squared={{square($v)}} clamped={{clamp($v, 0, 10)}}
+{{/foreach}}
+{{foreach($map as $key => $value)}}
+  {{$key}} => {{$value}}
+{{/foreach}}
+{{if($k % 15 == 0)}}
+  fizzbuzz
+{{elseif($k % 5 == 0)}}
+  buzz
+{{elseif($k % 3 == 0)}}
+  fizz
+{{else}}
+  plain {{$k}}
+{{/if}}
+{{for($j = 0; $j < 3; $j++)}}
+  row {{$j}}: {{$j * $k}}
+{{/for}}
+{{$n = $k}}
+{{$steps = 0}}
+{{while($n != 1 && $steps < 20)}}
+{{if($n % 2 == 0)}}
+{{$n = $n / 2}}
+{{else}}
+{{$n = $n * 3 + 1}}
+{{/if}}
+{{$steps++}}
+{{/while}}
+collatz({{$k}}) reaches {{$n}} after {{$steps}} steps
+{{badge($k % 2 == 0 ? 'even' : 'odd')}}section 21{{/badge}}
+{{$k > 3 && $k < 8 ? 'middle' : 'edge'}}
+--- section 22 ---
+{{$k = 22}}
+{{$list = [$k, $k + 1, $k * 2, $k * $k, -$k]}}
+{{$map = ['id' => $k, 'name' => 'item-' + $k, 'ratio' => $k / 4, 'even' => $k % 2 == 0, 'tags' => ['a', 'b']]}}
+list: {{join($list)}} (count {{count($list)}}, total {{total($list)}})
+map: {{json($map)}}
+{{foreach($list as $i => $v)}}
+  [{{$i}}] {{$v}} squared={{square($v)}} clamped={{clamp($v, 0, 10)}}
+{{/foreach}}
+{{foreach($map as $key => $value)}}
+  {{$key}} => {{$value}}
+{{/foreach}}
+{{if($k % 15 == 0)}}
+  fizzbuzz
+{{elseif($k % 5 == 0)}}
+  buzz
+{{elseif($k % 3 == 0)}}
+  fizz
+{{else}}
+  plain {{$k}}
+{{/if}}
+{{for($j = 0; $j < 3; $j++)}}
+  row {{$j}}: {{$j * $k}}
+{{/for}}
+{{$n = $k}}
+{{$steps = 0}}
+{{while($n != 1 && $steps < 20)}}
+{{if($n % 2 == 0)}}
+{{$n = $n / 2}}
+{{else}}
+{{$n = $n * 3 + 1}}
+{{/if}}
+{{$steps++}}
+{{/while}}
+collatz({{$k}}) reaches {{$n}} after {{$steps}} steps
+{{badge($k % 2 == 0 ? 'even' : 'odd')}}section 22{{/badge}}
+{{$k > 3 && $k < 8 ? 'middle' : 'edge'}}
+--- section 23 ---
+{{$k = 23}}
+{{$list = [$k, $k + 1, $k * 2, $k * $k, -$k]}}
+{{$map = ['id' => $k, 'name' => 'item-' + $k, 'ratio' => $k / 4, 'even' => $k % 2 == 0, 'tags' => ['a', 'b']]}}
+list: {{join($list)}} (count {{count($list)}}, total {{total($list)}})
+map: {{json($map)}}
+{{foreach($list as $i => $v)}}
+  [{{$i}}] {{$v}} squared={{square($v)}} clamped={{clamp($v, 0, 10)}}
+{{/foreach}}
+{{foreach($map as $key => $value)}}
+  {{$key}} => {{$value}}
+{{/foreach}}
+{{if($k % 15 == 0)}}
+  fizzbuzz
+{{elseif($k % 5 == 0)}}
+  buzz
+{{elseif($k % 3 == 0)}}
+  fizz
+{{else}}
+  plain {{$k}}
+{{/if}}
+{{for($j = 0; $j < 3; $j++)}}
+  row {{$j}}: {{$j * $k}}
+{{/for}}
+{{$n = $k}}
+{{$steps = 0}}
+{{while($n != 1 && $steps < 20)}}
+{{if($n % 2 == 0)}}
+{{$n = $n / 2}}
+{{else}}
+{{$n = $n * 3 + 1}}
+{{/if}}
+{{$steps++}}
+{{/while}}
+collatz({{$k}}) reaches {{$n}} after {{$steps}} steps
+{{badge($k % 2 == 0 ? 'even' : 'odd')}}section 23{{/badge}}
+{{$k > 3 && $k < 8 ? 'middle' : 'edge'}}
+--- section 24 ---
+{{$k = 24}}
+{{$list = [$k, $k + 1, $k * 2, $k * $k, -$k]}}
+{{$map = ['id' => $k, 'name' => 'item-' + $k, 'ratio' => $k / 4, 'even' => $k % 2 == 0, 'tags' => ['a', 'b']]}}
+list: {{join($list)}} (count {{count($list)}}, total {{total($list)}})
+map: {{json($map)}}
+{{foreach($list as $i => $v)}}
+  [{{$i}}] {{$v}} squared={{square($v)}} clamped={{clamp($v, 0, 10)}}
+{{/foreach}}
+{{foreach($map as $key => $value)}}
+  {{$key}} => {{$value}}
+{{/foreach}}
+{{if($k % 15 == 0)}}
+  fizzbuzz
+{{elseif($k % 5 == 0)}}
+  buzz
+{{elseif($k % 3 == 0)}}
+  fizz
+{{else}}
+  plain {{$k}}
+{{/if}}
+{{for($j = 0; $j < 3; $j++)}}
+  row {{$j}}: {{$j * $k}}
+{{/for}}
+{{$n = $k}}
+{{$steps = 0}}
+{{while($n != 1 && $steps < 20)}}
+{{if($n % 2 == 0)}}
+{{$n = $n / 2}}
+{{else}}
+{{$n = $n * 3 + 1}}
+{{/if}}
+{{$steps++}}
+{{/while}}
+collatz({{$k}}) reaches {{$n}} after {{$steps}} steps
+{{badge($k % 2 == 0 ? 'even' : 'odd')}}section 24{{/badge}}
+{{$k > 3 && $k < 8 ? 'middle' : 'edge'}}
+--- section 25 ---
+{{$k = 25}}
+{{$list = [$k, $k + 1, $k * 2, $k * $k, -$k]}}
+{{$map = ['id' => $k, 'name' => 'item-' + $k, 'ratio' => $k / 4, 'even' => $k % 2 == 0, 'tags' => ['a', 'b']]}}
+list: {{join($list)}} (count {{count($list)}}, total {{total($list)}})
+map: {{json($map)}}
+{{foreach($list as $i => $v)}}
+  [{{$i}}] {{$v}} squared={{square($v)}} clamped={{clamp($v, 0, 10)}}
+{{/foreach}}
+{{foreach($map as $key => $value)}}
+  {{$key}} => {{$value}}
+{{/foreach}}
+{{if($k % 15 == 0)}}
+  fizzbuzz
+{{elseif($k % 5 == 0)}}
+  buzz
+{{elseif($k % 3 == 0)}}
+  fizz
+{{else}}
+  plain {{$k}}
+{{/if}}
+{{for($j = 0; $j < 3; $j++)}}
+  row {{$j}}: {{$j * $k}}
+{{/for}}
+{{$n = $k}}
+{{$steps = 0}}
+{{while($n != 1 && $steps < 20)}}
+{{if($n % 2 == 0)}}
+{{$n = $n / 2}}
+{{else}}
+{{$n = $n * 3 + 1}}
+{{/if}}
+{{$steps++}}
+{{/while}}
+collatz({{$k}}) reaches {{$n}} after {{$steps}} steps
+{{badge($k % 2 == 0 ? 'even' : 'odd')}}section 25{{/badge}}
+{{$k > 3 && $k < 8 ? 'middle' : 'edge'}}
+padding line 1
+padding line 2
+padding line 3
+padding line 4
+padding line 5
+padding line 6
+padding line 7
+padding line 8
+padding line 9
+padding line 10
+padding line 11
+padding line 12
+padding line 13
+padding line 14
+padding line 15
+padding line 16
+padding line 17
+padding line 18
+padding line 19
+padding line 20
+padding line 21
+padding line 22
+{{$all = []}}
+{{foreach([1, 2, 3, 4, 5] as $x)}}
+{{if($x == 4)}}
+{{break}}
+{{/if}}
+{{if($x == 2)}}
+{{continue}}
+{{/if}}
+  loop value {{$x}}
+{{/foreach}}
+{{$sum = total([1, 2, 3, 4, 5])}}
+{{$words = ['alpha', 'beta', 'gamma']}}
+summary: sum={{$sum}} words={{join($words, ' | ')}} count={{count($words)}}
+end of example 3

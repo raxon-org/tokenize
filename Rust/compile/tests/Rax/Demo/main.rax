@@ -1,0 +1,39 @@
+{{RAX}}
+{{$user = ['name' => 'Ada', 'age' => 42, 'score' => 9.5, 'admin' => true]}}
+{{greet($user.name)}}
+{{greet($user.name, 'Welcome')}}
+max(3, 7) = {{max(3, 7)}}
+fib(10) = {{fib(10)}}
+sum(100) = {{sum(100)}}
+{{if($user.admin && $user.age >= 18)}}
+{{$user.name}} is an adult admin
+{{else}}
+regular user
+{{/if}}
+{{$list = [1, 2, 3]}}
+count: {{count($list)}}, third: {{$list.2}}
+count: {{count($list)}}, third: {{$list[2]}}
+count: {{count($list)}}, third: {{$list['2']}}
+{{$two = 2}}
+count: {{count($list)}}, third: {{$list[$two]}}
+score + 0.5 = {{$user.score + 0.5}}
+
+foreach (values):
+{{foreach($list as $n)}}
+  - {{$n}}
+{{/foreach}}
+foreach (key => value):
+{{foreach($user as $key => $value)}}
+  {{$key}} = {{$value}}
+{{/foreach}}
+for:
+{{for($i = 1; $i <= 3; $i++)}}
+  {{$i}} squared is {{$i * $i}}
+{{/for}}
+while:
+{{$countdown = 3}}
+{{while($countdown > 0)}}
+  {{$countdown}}...
+  {{$countdown--}}
+{{/while}}
+liftoff

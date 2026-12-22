@@ -1,0 +1,6 @@
+{{function($n)}}
+{{if($n < 2)}}
+{{return $n}}
+{{/if}}
+{{return fib($n - 1) + fib($n - 2)}}
+{{/function}}

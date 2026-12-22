@@ -1,0 +1,18 @@
+{{// one value of debug(): `$indent` is the space in front of its lines}}
+{{function($value, $indent = '')}}
+{{$type = type($value)}}
+{{if(($type != 'array' && $type != 'object') || count($value) == 0)}}
+{{return json($value)}}
+{{/if}}
+{{$inner = $indent . '    '}}
+{{$out = ''}}
+{{foreach($value as $key => $item)}}
+{{$out .= ($out === '' ? '' : ',') . "\n" . $inner}}
+{{if($type == 'object')}}
+{{$out .= json('' . $key) . ': '}}
+{{/if}}
+{{$out .= debug.value($item, $inner)}}
+{{/foreach}}
+{{$out .= "\n" . $indent}}
+{{return $type == 'object' ? '{' . $out . '}' : '[' . $out . ']'}}
+{{/function}}

@@ -1,0 +1,3 @@
+{{function($label = 'info')}}
+{{return '[' + upper($label) + ': ' + $content + ']'}}
+{{/function}}

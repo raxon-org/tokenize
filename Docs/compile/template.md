@@ -1,0 +1,173 @@
+# The template language
+
+A template is text with tags: `{{ … }}`. The text is printed as it is, and every tag is run. In the examples below, the part after
+`→` is the output.
+
+## Printing
+
+```rax
+{{1 + 2 * 3}} {{'a' . 'b'}} {{$none ?? 'nothing'}}      → 7 ab nothing
+{{$name = 'Ada'}}Hello {{$name}}                        → Hello Ada
+```
+
+| Value | Prints as |
+|---|---|
+| null, or a variable that doesn't exist | nothing |
+| boolean | `true` or `false` |
+| int, float | the number; a float keeps its point (`1.0`) |
+| array, object | JSON on one line |
+
+A line that holds only tags that print nothing, such as `{{$a = 1}}`, `{{if(…)}}` or a comment, is removed. So this template:
+
+```
+one
+{{$a = 1}}
+two
+{{/* a comment */}}
+three
+```
+
+gives
+
+```
+one
+two
+three
+```
+
+Empty lines of the template itself stay.
+
+## Values
+
+How strings, numbers and arrays are written is described with the tokenizer: [strings](../tokenize/expr.rs.md),
+[all token types](../tokenize/json-format.md). An array with keys is an **object**: `['name' => 'Ada']`. Comments are `/* … */`, `// …` and
+`# …`, inside a tag.
+
+## Variables
+
+```rax
+{{$a = 5}}{{$a += 2}}{{$a++}}{{$a}}                      → 8
+{{$t = 'a'}}{{$t .= 'b'}}{{$t}}                          → ab
+{{$a ??= 1}}{{$a ??= 2}}{{$a}}                           → 1
+{{(int) $a = '7'}}{{json($a)}}                           → 7
+{{$user.name = 'Ada'}}{{$user.name}} {{json($user)}}     → Ada {"name":"Ada"}
+```
+
+The operators are `=` `+=` `-=` `*=` `/=` `%=` `**=` `.=` `??=` `&=` `|=` `^=` `<<=` `>>=` `++` and `--`. An assignment is a tag of its
+own: it can't be part of an expression. A copy of an array is separate: changing one doesn't change the other.
+
+## Items in brackets
+
+Read an item with `$a[$k]` or `$a.name`. When there is none, the result is null.
+
+```rax
+{{$a = [1, 2, 3]}}{{$a[0]}} {{$a.1}} {{$a[count($a) - 1]}}      → 1 2 3
+{{$u = ['tags' => ['x', 'y']]}}{{$u['tags'][1]}}{{$u.tags[0]}}  → yx
+{{$a = [1]}}{{$a[9] ?? 'none'}} {{[4, 5][1]}}                   → none 5
+{{$s = 'abc'}}{{$s[0]}}{{$s[-1]}}                               → ac
+```
+
+Assign to an item with any operator, and add one with `[]`. What doesn't exist on the way becomes an array.
+
+```rax
+{{$a[] = 1}}{{$a[] = 2}}{{json($a)}}                            → [1,2]
+{{$a['x']['y'] = 1}}{{$a['x']['y'] += 4}}{{json($a)}}           → {"x":{"y":5}}
+{{$a['list'][] = 'one'}}{{json($a)}}                            → {"list":["one"]}
+```
+
+- An array whose keys are no longer 0, 1, 2, … becomes an object.
+- A dot in a key separates two keys: with `$k = 'a.b'`, `$u[$k]` is `$u['a']['b']`
+  ([why](../tokenize/data.md#a-dot-always-separates-keys)).
+- `true` is the key `1` and `false` the key `0`. An array can't be a key.
+- An item can't be set in a number, a text or `true`.
+
+## Operators
+
+From the weakest to the strongest:
+
+| Operators | |
+|---|---|
+| `? :`, `?:` | Choice. `$a ?: $b` is `$a` when that is true. |
+| `??` | The left value, or the right one when the left is null. |
+| `\|\|` | Or |
+| `&&` | And |
+| `\|` | Bits: or |
+| `^` | Bits: either |
+| `&` | Bits: and |
+| `==` `!=` `<>` `===` `!==` `<=>` | Equal. With `===` the type must be the same too. |
+| `<` `<=` `>` `>=` | Order |
+| `.` | Joins texts |
+| `<<` `>>` | Moves bits |
+| `+` `-` | `+` joins when one side is a text, also with a number in it |
+| `*` `/` `%` | |
+| `!` `-` `+` `~` and casts | Before a value |
+| `**` | Power; `-2 ** 2` is `-4` |
+
+`&&`, `||`, `??` and `? :` only run the side they need.
+
+```rax
+{{true ? 'yes' : 'no'}} {{0 ?: 'zero'}} {{null ?? 'default'}}   → yes zero default
+{{12 & 10}} {{12 | 3}} {{1 << 4}} {{~5}} {{-2 ** 2}}            → 8 15 16 -6 -4
+{{10 / 4}} {{10 / 5}} {{'5' + 1}} {{'5' * 2}} {{2 <=> 1}}      → 2.5 2 51 10 1
+{{'5' == 5}} {{'5' === 5}} {{!0}}                               → true false true
+```
+
+**False** are null, `false`, `0`, `0.0`, `''`, `'0'` and an empty array or object.
+
+## Casts
+
+`(int)`/`(integer)`, `(float)`/`(double)`, `(string)`, `(bool)`/`(boolean)`, `(array)` and `(object)`.
+
+```rax
+{{(int) '42' + 1}} {{(float) 3}} {{(bool) ''}} {{json((array) 'a')}}   → 43 3.0 false ["a"]
+```
+
+`(string) true` is `1` and `(string) false` is `0`. A cast to a number of text that is no number is an error.
+
+## Modifiers
+
+`$a|>name:1:2` calls `name($a, 1, 2)`. Any [function](functions.md) can be used, and modifiers can follow each other. A modifier belongs to
+the **one value** before it.
+
+```rax
+{{'Ada'|>upper}} {{[1, 2]|>json}} {{'ab'|>upper|>lower}}        → ADA [1,2] ab
+{{'a' . 'b'|>upper}} {{('a' . 'b')|>upper}}                     → aB AB
+```
+
+## Choices and loops
+
+```rax
+{{$n = 5}}{{if($n > 9)}}big{{elseif($n > 3)}}medium{{else}}small{{/if}}                → medium
+{{foreach(['a', 'b'] as $x)}}{{$x}};{{/foreach}}                                       → a;b;
+{{foreach(['x' => 1, 'y' => 2] as $k => $v)}}{{$k}}={{$v}} {{/foreach}}                → x=1 y=2
+{{for($i = 0; $i < 3; $i++)}}{{$i}}{{/for}}                                            → 012
+{{$i = 3}}{{while($i > 0)}}{{$i}}{{$i--}}{{/while}}                                    → 321
+{{for($i = 0;; $i++)}}{{if($i == 1)}}{{continue}}{{/if}}{{if($i > 3)}}{{break}}{{/if}}{{$i}}{{/for}}   → 023
+```
+
+- `foreach` works on the list as it was at the start. Null gives no rounds; a number or a text is an error.
+- Each part of `for` can be left out.
+- `{{return}}` outside a function stops the template; what it already printed stays.
+
+## Blocks of your own
+
+A call with a closing tag gives the text in between to the function, as `$content`:
+
+```
+{{box('red')}}Some {{$text}}{{/box}}
+```
+
+Without a `block` entry in the [`-data` file](main.rs.md#the-data-file), every call that has a closing tag is a block. With that entry, only
+the names in it are, and those must always be closed.
+
+## Text as it is
+
+Nothing between `{{literal}}` and `{{/literal}}` is run:
+
+```rax
+{{literal}}{{$a}} stays{{/literal}}          → {{$a}} stays
+{{'{{/literal}}'}}                           → {{/literal}}
+```
+
+The block ends at the **first** `{{/literal}}`, also when that is in quotes. To print that tag inside a block, close the block, print it
+as above, and open the block again.

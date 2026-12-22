@@ -1,0 +1,3 @@
+{{function($text)}}
+{{return lower($text)}}
+{{/function}}

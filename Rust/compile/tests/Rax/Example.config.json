@@ -1,0 +1,11 @@
+{
+    "controller": {
+        "name": "main",
+        "title": "Main",
+        "dir": { "view": "View/" }
+    },
+    "block": {
+        "script": "script",
+        "badge": "badge"
+    }
+}
