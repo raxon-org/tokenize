@@ -502,3 +502,106 @@ fn a_leading_zero_makes_an_int_octal() {
     assert_eq!(num("{{0.5}}"), Value::Float(0.5));
     has(compile_err("{{089}}"), "bad number '089': a leading 0 makes it octal (digits 0 to 7); write 89");
 }
+
+#[test]
+fn an_assignment_to_an_element_has_an_index() {
+    let var = |src: &str| first(src).get_path(&["variable"]).unwrap_or_else(|| panic!("{src} is not a variable")).clone();
+    let v = var("{{$data[$two] = 3}}");
+    assert_eq!(v.get_path(&["is_assign"]), Some(&Value::Bool(true)));
+    assert_eq!(ty_at(&v, &["operator"]), "=");
+    assert_eq!(ty_at(&v, &["name"]), "data");
+    assert_eq!(ty_at(&v, &["index", "0", "string"]), "$two");
+    assert_eq!(ty_at(&v, &["index", "0", "array", "0", "name"]), "two");
+    assert_eq!(v.get_path(&["value", "array", "0", "value"]), Some(&Value::Int(3)));
+    // several indexes, brackets and `=` inside an index, spaces
+    let v = var("{{$data['a]'] [ $b[0] == 1 ] .= 'x'}}");
+    assert_eq!(ty_at(&v, &["operator"]), ".=");
+    assert_eq!(ty_at(&v, &["index", "0", "string"]), "'a]'");
+    assert_eq!(ty_at(&v, &["index", "1", "string"]), "$b[0] == 1");
+    assert!(v.get_path(&["index", "2"]).is_none());
+    // append to an element
+    let v = var("{{$data[$two][] = 3}}");
+    assert_eq!(ty_at(&v, &["operator"]), "[]=");
+    assert_eq!(ty_at(&v, &["index", "0", "string"]), "$two");
+    assert_eq!(ty_at(&var("{{$data[0]++}}"), &["operator"]), "++");
+    assert_eq!(ty_at(&var("{{(int) $data[0] = '7'}}"), &["cast"]), "int");
+    // not an assignment to an element
+    for src in ["{{$data[0]}}", "{{$data[0] == 1}}", "{{$data[$a = 1]}}", "{{$data[0] + 1}}"] {
+        assert!(first(src).get_path(&["expression"]).is_some(), "{src}");
+    }
+    for src in ["{{$data}}", "{{$data = 1}}", "{{$data[] = 1}}"] {
+        assert!(var(src).get_path(&["index"]).is_none(), "{src}");
+    }
+    has(compile_err("{{$data[0] = }}"), "missing value after '='");
+}
+
+/// The modifiers in the tokens of `v`, as `name(argument,argument)`.
+fn mods(v: &Value) -> Vec<String> {
+    v.entries().iter().filter(|(_, t)| ty_at(t, &["type"]) == "modifier").map(|(_, t)| {
+        let args = t.get_path(&["modifier", "argument"]).unwrap().entries().iter().map(|(_, a)| ty_at(a, &["string"])).collect::<Vec<_>>();
+        format!("{}({})", ty_at(t, &["modifier", "name"]), args.join(","))
+    }).collect()
+}
+fn expr_mods(src: &str) -> Vec<String> {
+    mods(first(src).get_path(&["expression", "array"]).unwrap_or_else(|| panic!("{src} is not an expression")))
+}
+
+#[test]
+fn modifiers_are_tokens_with_arguments() {
+    let src = "{{$string|>string.to.upper|>string.to.lower|>string.concat:'23'}}";
+    assert_eq!(expr_mods(src), ["string.to.upper()", "string.to.lower()", "string.concat('23')"]);
+    let toks = first(src).get_path(&["expression", "array"]).unwrap().clone();
+    assert_eq!(toks.entries().len(), 4);
+    assert_eq!(ty_at(&toks, &["0", "name"]), "string");
+    assert_eq!(ty_at(&toks, &["3", "string"]), "|>string.concat:'23'");
+    assert_eq!(ty_at(&toks, &["3", "modifier", "argument", "0", "array", "0", "execute"]), "23");
+    assert_eq!(expr_mods("{{$a |> f : 1 : 'b:c|>d' |> g}}"), ["f(1,'b:c|>d')", "g()"]);
+    assert_eq!(expr_mods("{{'a|>b'}}").len(), 0);
+    for src in ["{{f(1)|>g:2}}", "{{$a[0]|>g:2}}", "{{(1 + 2)|>g:2}}", "{{'x'|>g:2}}", "{{$a++|>g:2}}"] {
+        assert_eq!(expr_mods(src), ["g(2)"], "{src}");
+    }
+    assert_eq!(mods(first("{{$a = $b|>f:1}}").get_path(&["variable", "value", "array"]).unwrap()), ["f(1)"]);
+    assert_eq!(mods(first("{{f($b|>g:1, 2)}}").get_path(&["method", "argument", "0", "array"]).unwrap()), ["g(1)"]);
+    assert_eq!(mods(first("{{[$b|>g:1, 2]}}").get_path(&["expression", "array", "0", "array"]).unwrap()), ["g(1)"]);
+}
+
+#[test]
+fn a_modifier_argument_is_one_value() {
+    for arg in ["1", "-2.5e-3", "0x1F", "$a.b", "$a[0]['k']", "g(1, 'x')", "[1, 2]", "(1 + 2)", "!$a", "(int) $a", "$a->b(1)->c", "A::b", "true", "word", "\"q\""] {
+        assert_eq!(expr_mods(&format!("{{{{$x|>f:{arg}:2|>g}}}}")), [format!("f({arg},2)"), "g()".into()], "{arg}");
+        assert_eq!(expr_mods(&format!("{{{{$x|>f:{arg} . 'z'}}}}")), [format!("f({arg})")], "{arg}");
+    }
+    assert_eq!(expr_mods("{{$a|>f:1+2}}"), ["f(1)"]);
+    // the `:` of a ternary
+    assert_eq!(expr_mods("{{$x ? $a|>f : 2}}"), ["f()"]);
+    assert_eq!(expr_mods("{{$x ? $a|>f:1 : $b|>g : 3}}"), ["f(1)", "g(3)"]);
+    assert_eq!(expr_mods("{{$x|>f:1 ? 2 : 3}}"), ["f(1)"]);
+    // parentheses inside a ternary have their own `:`
+    assert_eq!(expr_mods("{{$x ? ($a|>f : 2) : 3}}"), ["f(2)"]);
+    assert_eq!(expr_mods("{{$x ? ($y ? 1 : 2)|>f : 3}}"), ["f()"]);
+    assert_eq!(expr_mods("{{($x ? $a|>f : 2)|>g : 3}}"), ["f()", "g(3)"]);
+    // a cast belongs to the value after it, whatever that is; other words in parentheses are a value
+    for arg in ["(int)'5'", "(int) g(1)", "(int)(1 + 2)", "(float) -5", "(object)[1]", "(string) 5", "(bool)(int) $a"] {
+        assert_eq!(expr_mods(&format!("{{{{$x|>f:{arg}:2}}}}")), [format!("f({arg},2)")], "{arg}");
+    }
+    assert_eq!(expr_mods("{{$a|>f:(x) - 1}}"), ["f((x))"]);
+    assert_eq!(expr_mods("{{$a|>f:(int) as $y}}"), ["f((int))"]);
+    assert_eq!(expr_mods("{{$x ?? $a|>f : 1}}"), ["f(1)"]);
+    assert_eq!(expr_mods("{{$x?->a|>f : 1}}"), ["f(1)"]);
+}
+
+#[test]
+fn a_broken_modifier_is_an_error() {
+    has(compile_err("{{|>f}}"), "missing value before '|>'");
+    has(compile_err("{{1 + |>f}}"), "missing value before '|>'");
+    has(compile_err("{{$a|>}}"), "missing modifier name after '|>'");
+    has(compile_err("{{$a|>'x'}}"), "missing modifier name after '|>'");
+    has(compile_err("{{$a|>f:}}"), "missing argument after ':' in |>f");
+    has(compile_err("{{$a|>f::1}}"), "missing argument after ':' in |>f");
+    has(compile_err("{{$a|>f(1)}}"), "takes its arguments after a ':'");
+    has(compile_err("{{$a|>f:$}}"), "empty variable name");
+    has(compile_err("{{$a|>f:1_}}"), "bad number");
+    has(compile_err("{{$a|>f:[1}}"), "unclosed '['");
+    // `|` and `||` are still symbols
+    assert_eq!(first("{{$a | $b || $c}}").get_path(&["expression", "array"]).unwrap().entries().len(), 5);
+}

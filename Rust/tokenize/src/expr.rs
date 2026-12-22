@@ -279,9 +279,20 @@ pub fn tokenize(c: &[char], info: &TagInfo, unknown: bool) -> Result<Vec<Value>,
     let mut out = vec![];
     let mut i = 0;
     let mut prev_value = false;
+    let mut ternary = vec![0usize]; // `?` symbols still waiting for their `:`, for each open parenthesis
     while i < c.len() {
         let ch = c[i];
         if ch.is_whitespace() { i += 1; continue; }
+        // modifiers: `|>name` and `|>name:argument:argument`
+        if ch == '|' && c.get(i + 1) == Some(&'>') {
+            let after_step = matches!(out.last().and_then(|t: &Value| t.get_path(&["value"])).and_then(|v| v.as_str()), Some("++" | "--"));
+            if !prev_value && !after_step { return Err("missing value before '|>'".into()); }
+            let (token, e) = modifier(c, i, ternary.last().is_some_and(|n| *n > 0), info)?;
+            out.push(token);
+            i = e;
+            prev_value = true;
+            continue;
+        }
         // strings
         if ch == '\'' || ch == '"' {
             let e = skip_quote(c, i).ok_or("unterminated string")?;
@@ -448,7 +459,123 @@ pub fn tokenize(c: &[char], info: &TagInfo, unknown: bool) -> Result<Vec<Value>,
         let s: String = match sym { Some(s) => s.to_string(), None => ch.to_string() };
         i += s.chars().count();
         prev_value = s == ")" || s == "]";
+        match s.as_str() {
+            "(" | "{" => ternary.push(0),
+            ")" | "}" => if ternary.len() > 1 { ternary.pop(); },
+            "?" => if !(c.get(i) == Some(&'-') && c.get(i + 1) == Some(&'>')) { if let Some(n) = ternary.last_mut() { *n += 1; } },
+            ":" => if let Some(n) = ternary.last_mut() { *n = n.saturating_sub(1); },
+            _ => {}
+        }
         out.push(symbol(&s));
     }
     Ok(out)
+}
+
+fn skip_space(c: &[char], mut i: usize) -> usize {
+    while c.get(i).is_some_and(|x| x.is_whitespace()) { i += 1; }
+    i
+}
+
+/// The modifier whose `|>` is at `at`, and where it ends. An argument is one value (`value_end`), so in
+/// `$a|>f:1 + 2` the `+ 2` is added to the result; `$a|>f:(1 + 2)` passes 3. Inside a ternary (`in_ternary`) a `:`
+/// after a space is the ternary's own: `$x ? $a|>f:1 : 2`.
+fn modifier(c: &[char], at: usize, in_ternary: bool, info: &TagInfo) -> Result<(Value, usize), String> {
+    let s = skip_space(c, at + 2);
+    let mut i = var_name_end(c, s);
+    if !is_name(&c[s..i]) { return Err("missing modifier name after '|>'".into()); }
+    let name: String = c[s..i].iter().collect();
+    if c.get(i) == Some(&'(') { return Err(format!("modifier {name} takes its arguments after a ':', as in |>{name}:1")); }
+    let mut argument = vec![];
+    loop {
+        let colon = skip_space(c, i);
+        if c.get(colon) != Some(&':') || (in_ternary && colon > i) { break; }
+        let start = skip_space(c, colon + 1);
+        let end = value_end(c, start)?;
+        if end == start { return Err(format!("missing argument after ':' in |>{name}")); }
+        let raw: String = c[start..end].iter().collect();
+        argument.push(value_of(&raw, info, true)?);
+        i = end;
+    }
+    let raw: String = c[at..i].iter().collect();
+    Ok((obj(vec![
+        ("type", "modifier".into()),
+        ("string", raw.into()),
+        ("modifier", obj(vec![("name", name.into()), ("argument", Value::Array(argument.into()))])),
+    ]), i))
+}
+
+/// Where the one value that starts at `s` ends: a string, number, variable, word, method call, `[...]` or `(...)`, with
+/// any `!`, `-` or `(cast)` before it and `[index]`, `->name` or `::name` after it. Returns `s` when there is none.
+fn value_end(c: &[char], s: usize) -> Result<usize, String> {
+    let close = |open: usize| find_close(c, open).map(|e| e + 1).ok_or_else(|| format!("unclosed '{}'", c[open]));
+    // a word, and the arguments when it is a method call (the same rule as in `tokenize`)
+    let word = |s: usize| {
+        let e = var_name_end(c, s);
+        let open = skip_space(c, e);
+        let keyword = is_keyword(&c[s..e].iter().collect::<String>());
+        if e > s && c.get(open) == Some(&'(') && (open == e || !keyword) { close(open) } else { Ok(e) }
+    };
+    let mut i = s;
+    loop {
+        match c.get(i) {
+            Some('!' | '-') => i = skip_space(c, i + 1),
+            Some('(') => {
+                let e = close(i)?;
+                let next = skip_space(c, e);
+                let inner = c[i + 1..e - 1].iter().collect::<String>().trim().to_lowercase();
+                let is_word = !inner.is_empty() && inner.chars().all(char::is_alphabetic);
+                // before a `$` any word is a cast, as in a tag; before another value only a PHP type is: `(x) - 1` is not
+                let casts = match c.get(next) {
+                    Some('$') => is_word,
+                    Some('\'' | '"' | '(' | '[' | '!' | '-' | '.') => is_cast_type(&inner) && (c[next] != '.' || c.get(next + 1).is_some_and(|n| n.is_ascii_digit())),
+                    Some(x) if x.is_alphanumeric() || matches!(x, '_' | '\\') =>
+                        is_cast_type(&inner) && !is_operator_word(&c[next..var_name_end(c, next)]),
+                    _ => false,
+                };
+                if casts { i = next; } else { break; }
+            }
+            _ => break,
+        }
+    }
+    let mut e = match c.get(i) {
+        Some('\'' | '"') => skip_quote(c, i).ok_or("unterminated string")? + 1,
+        Some('(' | '[') => close(i)?,
+        Some('$') => var_name_end(c, i + 1).max(i + 1),
+        Some(x) if x.is_ascii_digit() || (*x == '.' && c.get(i + 1).is_some_and(|n| n.is_ascii_digit())) => number_end(c, i),
+        Some(x) if x.is_alphabetic() || *x == '_' || *x == '\\' => word(i)?,
+        _ => return Ok(s),
+    };
+    loop {
+        let two = (c.get(e), c.get(e + 1));
+        if two.0 == Some(&'[') { e = close(e)?; }
+        else if matches!(two, (Some('-'), Some('>')) | (Some(':'), Some(':'))) {
+            let from = e + 2 + usize::from(c.get(e + 2) == Some(&'$'));
+            let end = word(from)?;
+            if end == from { return Ok(e); }
+            e = end;
+        }
+        else { return Ok(e); }
+    }
+}
+
+/// The type names PHP casts to.
+fn is_cast_type(word: &str) -> bool {
+    matches!(word, "int" | "integer" | "float" | "double" | "string" | "bool" | "boolean" | "array" | "object" | "binary")
+}
+
+/// Words that stand between two values: `(int) as $x` is not a cast of `as`.
+fn is_operator_word(word: &[char]) -> bool {
+    matches!(word.iter().collect::<String>().to_lowercase().as_str(), "as" | "and" | "or" | "xor" | "instanceof")
+}
+
+/// Where the number at `s` ends, letters and `_` that do not belong to it included: `tokenize` reports those.
+fn number_end(c: &[char], s: usize) -> usize {
+    let decimal = !(c[s] == '0' && matches!(c.get(s + 1), Some('x' | 'X' | 'o' | 'O' | 'b' | 'B')));
+    let digit = |k: usize| c.get(k).is_some_and(|x| x.is_ascii_digit());
+    let mut i = s;
+    while i < c.len() {
+        let sign = decimal && i > s && matches!(c[i], '+' | '-') && matches!(c[i - 1], 'e' | 'E');
+        if c[i].is_alphanumeric() || c[i] == '_' || ((c[i] == '.' || sign) && digit(i + 1)) { i += 1; } else { break; }
+    }
+    i
 }

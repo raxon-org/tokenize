@@ -144,6 +144,7 @@ How the kind is chosen is described in [parser.rs.md](parser.rs.md#how-a-tags-ki
 | `is_not` | `null` with no `!`; with one or more, `true` for an odd count and `false` for an even count. |
 | `operator` | `null`, or one of `=` `+=` `-=` `*=` `/=` `.=` `%=` `**=` `??=` `[]=` `++` `--`. |
 | `name` | The variable name without `$` (may contain dots: `request.method`). |
+| `index` | Only when assigning to an element (`$data[$two] = 3`): one `{string, array}` pair per `[…]`, outermost first. `string` is the text between the brackets, trimmed. |
 | `value` | Only when there is an assignment operator (not with `++` / `--`): a `{string, array}` pair. |
 | `cast` | `false`, or the cast name (`"int"`). |
 
@@ -178,6 +179,7 @@ Every `array` above holds tokens. Each has a `type`:
 | `null` | `value: null`, `execute: null` | `null` |
 | `variable` | `value` (with `$`), `name` (without) | `$a.b` |
 | `method` | `method: {name, argument}`, `tag`, `line`, `length`, `column` | `max(1, 2)` |
+| `modifier` | `string` (raw), `modifier: {name, argument}` | `\|>string.concat:'23'` |
 | `array` | `string` (raw), `array` (`[` symbol, tokens, `]` symbol) | `[1, 2]` |
 | `symbol` | `value` | `+`, `===`, `=>`, `(` |
 

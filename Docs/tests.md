@@ -75,6 +75,10 @@ nearby cases that already worked still do.
 | `a_dash_before_a_digit_is_a_subtraction_not_a_marker` | `{{total-1}}` and `{{a-}}` are expressions; `{{my-block}}` and `{{/my-block}}` are still markers. |
 | `an_empty_argument_is_an_error` | `f(1,,2)`, `f(,1)`, `f(,)` and a nested `g(1, ,2)` fail; `f()`, `f( )` and `f(1, 2,)` work; commas inside strings and arrays don't count. |
 | `an_assignment_without_a_value_is_an_error` | `$a = `, `$a .=`, `$r[] = ` fail; `$a++` and `$a == 1` still work. |
+| `an_assignment_to_an_element_has_an_index` | `$data[$two] = 3`, several indexes, `[]=` after an index, `++` and a cast give a variable with `index`; reading or comparing an element is still an expression; plain variables have no `index`. |
+| `modifiers_are_tokens_with_arguments` | `\|>name` and `\|>name:arg:arg` after a variable, method, element and parentheses, and in an assigned value, argument and array; strings holding `\|>` or `:` stay whole. |
+| `a_modifier_argument_is_one_value` | Every kind of argument; an operator ends it; the `:` of a ternary isn't taken as an argument. |
+| `a_broken_modifier_is_an_error` | No value, no name, no argument, or `(…)` instead of `:`. |
 | `a_cast_must_be_a_type_name` | `(1)$a` and `!(1 + 2)$a = 3` fail; `(int)$a`, `(int) $a = 1` and `(1 + 2)` still work. |
 | `a_word_does_not_end_in_a_dot` | `a. 1` is `a` `.` `1`; `a.b.c` and `html.target.create(1)` keep their dots. |
 | `windows_line_endings_are_not_counted_as_text` | `ab\r\ncd` keeps `\r\n` in the text but has the same `length` and columns as `ab\ncd`. |
@@ -91,7 +95,9 @@ diff <(raxon_rax -tokenize file.rax) <(tokenize file.rax)
 
 Of the 17 `.rax` files in `Input/Rax`, 15 give identical output, pretty and compact. The two that differ are
 `Input.rax` and `Require.rax`: they have Windows line endings, so the line break after the first tag now has `length` 0 instead of 1
-([fix 8](README.md#bug-fixes-compared-to-the-original)). The other fixes only change input that used to give
+([fix 8](README.md#bug-fixes-compared-to-the-original)). `Array.rax`, added later, differs too: `$data[$two] = 3` is now a
+variable with an `index`, where the original gives an expression, and so does `Modifier.rax`: the original
+gives the symbols `|` and `>` instead of `modifier` tokens. The other fixes only change input that used to give
 wrong output, so a diff on such input is expected.
 
 A random-input fuzz run (4,000 inputs built from `{{`, quotes, brackets, `$`, `.`, `-`, escapes, …) gave no

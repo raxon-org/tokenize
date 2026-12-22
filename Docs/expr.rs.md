@@ -137,6 +137,30 @@ follows. So `a.b.c` is one word, but `a. 1` is the word `a`, the symbol `.` and 
 }
 ```
 
+### Modifier
+
+`|>name`, with any arguments after it, each behind a `:` (`|>name:argument:argument`). It works on the value before
+it. Several modifiers follow each other as separate tokens and apply from left to right:
+
+`$string|>string.to.upper|>string.concat:'23'` gives
+
+```json
+{ "type": "variable", "value": "$string", "name": "string" },
+{ "type": "modifier", "string": "|>string.to.upper", "modifier": { "name": "string.to.upper", "argument": [] } },
+{ "type": "modifier", "string": "|>string.concat:'23'", "modifier": { "name": "string.concat", "argument": [ { "string": "'23'", "array": [ … ] } ] } }
+```
+
+- `string` is the raw text. Each argument is a `{string, array}` pair, as for a method; a method in it has unknown
+  position fields.
+- An argument is **one value**: a string, number, variable, word, method call, `[…]` or `(…)`, with any `!`, `-` or
+  `(cast)` before it and `[index]`, `->name` or `::name` after it. An operator ends it: in `$a|>f:1 + 2` the argument is
+  `1`. Use parentheses for more: `$a|>f:(1 + 2)`.
+- Before a `$`, any word in parentheses is a cast. Before another value (`(int)'5'`) only a PHP type is: `int`, `integer`,
+  `float`, `double`, `string`, `bool`, `boolean`, `array`, `object` or `binary`.
+- Spaces may come around the `|>` and the `:`. The exception is a ternary, where a `:` after a space belongs to
+  the ternary: in `$x ? $a|>f:1 : 2` the argument is `1`, and `2` is the ternary's last part.
+  Parentheses start afresh: in `$x ? ($a|>f : 2) : 3` the argument is `2`.
+
 ### Symbol
 
 Everything else. The longest match wins:
@@ -177,6 +201,10 @@ Inside a tag, [parser.rs](parser.rs.md) adds ` (line L, column C)` to these.
 | `unterminated string` | A quote without its closing quote. |
 | `empty variable name` | `$` with no name after it (`{{$}}`, `{{ $ + 1 }}`). |
 | `unclosed '(' after <name>` | `name(` without a matching `)`. |
+| `missing value before '\|>'` | A modifier with nothing to work on: `{{\|>f}}`, `{{1 + \|>f}}`. |
+| `missing modifier name after '\|>'` | `{{$a\|>}}`, `{{$a\|>'x'}}`. |
+| `missing argument after ':' in \|><name>` | `{{$a\|>f:}}`, `{{$a\|>f::1}}`. |
+| `modifier <name> takes its arguments after a ':', as in \|><name>:1` | `{{$a\|>f(1)}}`. |
 | `unclosed '['` | `[` without a matching `]`. |
 | `bad float '<text>'` / `bad number '<text>'` | A number Rust can't read (rare). |
 | `number too large: '<text>' (the largest is about 1.8e308)` | A number beyond the float range, such as `1e400`. |

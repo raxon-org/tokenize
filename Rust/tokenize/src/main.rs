@@ -90,14 +90,17 @@ fn full_path(p: &str) -> std::path::PathBuf {
 /// An output file must not be an input file (it would be overwritten before it is read), and no two inputs may
 /// write to the same file (the second would replace the first).
 fn check_overwrites(outputs: &Files, inputs: &Files) {
-    let mut seen: Vec<std::path::PathBuf> = vec![];
+    // each path is resolved once: per pair, 4096 files took over half a minute
+    if outputs.items.is_empty() { return; }
+    let mut seen = std::collections::HashSet::new();
+    let read: std::collections::HashMap<_, _> = inputs.items.iter().rev().map(|r| (full_path(r), r)).collect();
     for out in &outputs.items {
         let o = full_path(out);
         if seen.contains(&o) { die(format!("output file '{out}' is given twice; each input needs its own output")); }
-        if let Some(r) = inputs.items.iter().find(|r| full_path(r) == o) {
+        if let Some(r) = read.get(&o) {
             die(format!("output file '{out}' is also the input file '{r}'; it would be overwritten"));
         }
-        seen.push(o);
+        seen.insert(o);
     }
 }
 

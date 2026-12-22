@@ -156,6 +156,6 @@ Tokenizer errors (also exit code 1), such as `unterminated tag at line 2, column
 | `assign(...)` | 71 | Puts the plain arguments into input, then output. |
 | `full_path(p)` | 80 | The absolute path, also for a file that doesn't exist yet. Used to compare paths. |
 | `check_overwrites(...)` | 92 | Output must not be an input; no output twice. |
-| `check_counts(...)` | 105 | No outputs, or exactly one per input. |
-| `tokenize(args)` | 113 | The whole command: read options, check, compile each input, write. |
-| `main()` | 161 | Reads the arguments (as UTF-8) and calls `tokenize`. |
+| `check_counts(...)` | 108 | No outputs, or exactly one per input. |
+| `tokenize(args)` | 116 | The whole command: read options, check, compile each input, write. |
+| `main()` | 164 | Reads the arguments (as UTF-8) and calls `tokenize`. |

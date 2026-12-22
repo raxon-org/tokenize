@@ -71,8 +71,8 @@ The program is `tokenize`; the library crate is `raxon_tokenize`.
 
 ## Bug fixes compared to the original
 
-The tokenizer fixes these bugs of `raxon_rax -tokenize`. For all other input the JSON is byte-for-byte the same as
-the original's.
+The tokenizer fixes these bugs of `raxon_rax -tokenize`. It also adds two
+things, listed below the table. For all other input the JSON is byte-for-byte the same as the original's.
 
 | # | Input | Original `raxon_rax` | Now | Where |
 |---|---|---|---|---|
@@ -80,11 +80,16 @@ the original's.
 | 2 | a file that starts with a UTF-8 byte order mark (from some Windows editors) | the mark became text, and columns on line 1 were off by one | the mark is skipped | [parser.rs](parser.rs.md#how-the-source-is-read) |
 | 3 | `{{total-1}}` | a **marker** named `total-1` | an expression: `total` `-` `1`. `{{my-block}}` is still a marker | [parser.rs](parser.rs.md#1-marker-name-or-name) |
 | 4 | `{{f(1,,2)}}`, `{{f(,1)}}` | the empty argument was silently dropped | error `empty argument in f(...)`. One trailing comma `f(1,)` is allowed, as in PHP | [expr.rs](expr.rs.md#main-functions) |
-| 5 | `{{$a = }}` | silently became an expression | error `missing value after '='` | [parser.rs](parser.rs.md#3-variable-castname-operator-value) |
-| 6 | `{{(1)$a}}` | a cast named `"1"` | error `invalid cast '(1)' …` | [parser.rs](parser.rs.md#3-variable-castname-operator-value) |
+| 5 | `{{$a = }}` | silently became an expression | error `missing value after '='` | [parser.rs](parser.rs.md#3-variable-castnameindex-operator-value) |
+| 6 | `{{(1)$a}}` | a cast named `"1"` | error `invalid cast '(1)' …` | [parser.rs](parser.rs.md#3-variable-castnameindex-operator-value) |
 | 7 | `{{a. 1}}` | the word `a.`, the dot included | the word `a`, the symbol `.`, then `1`, the same rule as for variable names | [expr.rs](expr.rs.md#bare-word) |
 | 8 | Windows line endings (`\r\n`) | the `\r` counted in `length` and the columns | not counted, like the `\n`. The text still contains `\r\n` | [json-format.md](json-format.md#multi-line-ends-with-n) |
 | 9 | `{{foo (1)}}` (a space before `(`) | not a method: the word `foo` and the symbols `(`, `1`, `)` | the method `foo(1)`, except after a keyword such as `as` or `and` | [expr.rs](expr.rs.md#method) |
 
-Of the sample files in `Input/Rax`, only `Input.rax` and `Require.rax` come out different: they use Windows line
-endings (fix 8).
+Added, where the original gives an expression of loose symbols:
+
+- **Assigning to an element**, `{{$data[$two] = 3}}`: a variable with an `index`. See [parser.rs](parser.rs.md#3-variable-castnameindex-operator-value).
+- **Modifiers**, `{{$a|>string.concat:'23'}}`: `modifier` tokens. See [expr.rs](expr.rs.md#modifier).
+
+Of the sample files in `Input/Rax`, only four come out different: `Input.rax` and `Require.rax` use Windows line
+endings (fix 8), `Array.rax` assigns to an element, and `Modifier.rax` uses modifiers.

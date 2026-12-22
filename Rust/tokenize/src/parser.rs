@@ -267,7 +267,7 @@ fn parse_tag(inner: &[char], info: &TagInfo) -> Result<Vec<(&'static str, Value)
         }
     }
 
-    // variable: [!][(cast)]$name [op value]
+    // variable: [!][(cast)]$name[index]... [op value]
     let mut p = 0;
     let mut nots = 0;
     while tc.get(p) == Some(&'!') { nots += 1; p += 1; }
@@ -291,9 +291,21 @@ fn parse_tag(inner: &[char], info: &TagInfo) -> Result<Vec<(&'static str, Value)
     }
     if tc.get(p) == Some(&'$') {
         let s0 = p + 1;
-        let q = var_name_end(&tc, s0);
+        let mut q = var_name_end(&tc, s0);
         if q > s0 {
             let name: String = tc[s0..q].iter().collect();
+            // `$r[$k] = value` and `$r['a'][0] = value` assign to an element; an empty `[]` is the append below
+            let mut index: Vec<String> = vec![];
+            loop {
+                let mut open = q;
+                while tc.get(open).is_some_and(|c| c.is_whitespace()) { open += 1; }
+                if tc.get(open) != Some(&'[') { break; }
+                let Some(e) = find_close(&tc, open) else { break };
+                let key = tc[open + 1..e].iter().collect::<String>().trim().to_string();
+                if key.is_empty() { break; }
+                index.push(key);
+                q = e + 1;
+            }
             let rest: String = tc[q..].iter().collect();
             let r = rest.trim_start();
             // `$r[] = value` appends, as in PHP (spaces may come before `[]`, as in PHP; not with a cast)
@@ -310,7 +322,9 @@ fn parse_tag(inner: &[char], info: &TagInfo) -> Result<Vec<(&'static str, Value)
             if let Some(o) = op {
                 if o != "++" && o != "--" && tail.is_empty() { return Err(format!("missing value after '{o}'")); }
             }
-            let ok = match op { Some("++") | Some("--") => tail.is_empty(), Some(_) => !tail.is_empty(), None => tail.is_empty() };
+            let ok = match op { Some("++") | Some("--") => tail.is_empty(), Some(_) => !tail.is_empty(),
+                // reading an element (`{{$r[0]}}`) is an expression
+                None => tail.is_empty() && index.is_empty() };
             if ok {
                 let mut items = vec![
                     ("is_assign", Value::Bool(op.is_some())),
@@ -318,6 +332,10 @@ fn parse_tag(inner: &[char], info: &TagInfo) -> Result<Vec<(&'static str, Value)
                     ("operator", op.map_or(Value::Null, |o| o.into())),
                     ("name", name.into()),
                 ];
+                if !index.is_empty() {
+                    let keys = index.iter().map(|k| value_of(k, info, false)).collect::<Result<Vec<_>, _>>()?;
+                    items.push(("index", Value::Array(keys.into())));
+                }
                 if let Some(o) = op {
                     if o != "++" && o != "--" { items.push(("value", value_of(tail, info, false)?)); }
                 }

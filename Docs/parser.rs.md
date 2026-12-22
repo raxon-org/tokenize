@@ -69,29 +69,33 @@ Not methods: `{{f(1) + 1}}` (more after the `)`), which is an expression.
 
 Result key: `"method"` with `name` and `argument`.
 
-### 3. Variable: `{{[!…][(cast)]$name [operator value]}}`
+### 3. Variable: `{{[!…][(cast)]$name[index]… [operator value]}}`
 
 ```
 !          zero or more: negation (is_not)
 (int)      optional cast: a type name made of letters; spaces may follow it: (int) $a
 $name      the variable; a "." is part of the name when a name character follows it: $a.b.c, $a.0
+[index]    zero or more, only with an operator: the element to assign to: $a[$k], $a['x'][0]
 operator   optional, one of:  =  +=  -=  *=  /=  .=  %=  **=  ??=  []=  ++  --
 value      required after an assignment operator; not allowed after ++ / -- / no operator
 ```
 
 - `$r[] = value` appends: the operator becomes `"[]="` (not allowed together with a cast).
+- `$r[$k] = value` assigns to an element. Every operator works, and `$r[$k][] = value` appends to an element.
+  Without an operator (`{{$r[$k]}}`) it is an expression. So is an empty `[]` before another index (`{{$r[][0] = 1}}`).
 - `=` counts only when it isn't `==` or `=>`.
 - An assignment without a value (`{{$a = }}`) is an error: `missing value after '='`.
 - Parentheses that aren't a type name, directly before the `$` (`{{(1)$a}}`), are an error: `invalid cast '(1)'`.
 - When the text doesn't fit this pattern exactly (`{{$a + 1}}`, `{{$a == 1}}`), it falls through to expression.
 
-Examples: `{{$a}}`, `{{!$a}}`, `{{$a++}}`, `{{$a += 2}}`, `{{(int)$a = '5'}}`, `{{$request.method = 'x'}}`.
+Examples: `{{$a}}`, `{{!$a}}`, `{{$a++}}`, `{{$a += 2}}`, `{{(int)$a = '5'}}`, `{{$request.method = 'x'}}`, `{{$r[$k] = 3}}`.
 
-Result key: `"variable"` with `is_assign`, `is_not`, `operator`, `name`, `value` (only with an assignment) and `cast`.
+Result key: `"variable"` with `is_assign`, `is_not`, `operator`, `name`, `index` (only with an index), `value` (only with an assignment) and `cast`.
 
 ### 4. Expression: anything else
 
-Examples: `{{1 + 2}}`, `{{$a ?? 'none'}}`, `{{'text'}}`, `{{true}}`, `{{f(1) + g(2)}}`.
+Examples: `{{1 + 2}}`, `{{$a ?? 'none'}}`, `{{'text'}}`, `{{true}}`, `{{f(1) + g(2)}}`,
+`{{$a|>string.to.upper}}` (a value with [modifiers](expr.rs.md#modifier)).
 
 Result key: `"expression"`: a `{string, array}` pair, see [expr.rs](expr.rs.md).
 
