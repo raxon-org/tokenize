@@ -1,0 +1,96 @@
+# tests/ — the test suite
+
+```
+tests/
+├── tokenize_test.rs     the tests
+├── Example.rax          the sample source (a copy of Input/Rax/Example.rax)
+├── Example.json         the expected output for Example.rax
+└── common/
+    ├── mod.rs           makes json.rs usable from the tests
+    └── json.rs          a small JSON reader (from the original compiler's src/json.rs), used to check the output
+```
+
+## Running
+
+```sh
+cd /Application/Rust/tokenize
+~/.cargo/bin/cargo test                       # all tests
+~/.cargo/bin/cargo test example_rax           # tests whose name contains "example_rax"
+~/.cargo/bin/cargo test -- --nocapture        # show printed output
+```
+
+The tests are ported from the original compiler's tests: all of `rax_test.rs`, the compiler section of
+`errors_test.rs`, and its `-tokenize` command line tests. On top of those, one test for each [bug fix](README.md#bug-fixes-compared-to-the-original).
+
+## The tests
+
+### Library: output shape (from `rax_test.rs`)
+
+| Test | Checks |
+|---|---|
+| `example_rax_matches_example_json` | `tests/Example.rax` gives the same structure as the reference `tests/Example.json`. Key order, `#comment` keys and an array's `string` are ignored in the comparison. The reference is the tokenizer's own earlier output, so this catches changes; it doesn't prove that output right. |
+| `json_output_roundtrips` | The JSON (pretty and compact) reads back to the same value. |
+| `scalar_types` | String, int, negative int, float, `true`, `FALSE`, `null`. |
+| `i64_extremes_and_overflow` | `9223372036854775807` is an int; one more is a float. |
+| `nested_arrays_with_variables` | `[1, [true, $y], 'k' => 2.0]` gives 9 tokens, with the nested array inside. |
+| `function_with_many_args` | `sum(1, 2.5, 'a,b', [1,2], max(3, 4))` has 5 arguments; the comma inside the string doesn't split. |
+| `variable_forms` | `$a`, `!$a`, `$a++`, `$a += 2`, `(int)$a = '5'`. |
+| `text_and_lines` | Text nodes, line keys and columns. |
+| `errors` | A few inputs that must fail. |
+
+### Library: error messages (from `errors_test.rs`)
+
+| Test | Checks |
+|---|---|
+| `compile_file_missing` | The error names the missing file. |
+| `compile_unterminated_tag` | `unterminated tag at line 2, column 3`, and the "string runs past the }}" message. |
+| `compile_empty_tag` | `empty tag (line …, column …)`. |
+| `compile_unterminated_string` | `unterminated`. |
+| `compile_empty_variable_name` | `empty variable name`. |
+| `compile_unclosed_paren_and_bracket` | `unclosed '(' after foo`, `unclosed '['`. |
+| `compile_errors_carry_position` | Errors include `line 3, column 4`. |
+| `nested_calls_and_arrays_are_capped_by_the_tokenizer` | 1100 nested calls, 1100 and 5000 nested arrays give `expression nested deeper than 1024 levels`. Compiling still works afterwards. |
+
+### Command line
+
+These run the built `tokenize` program.
+
+| Test | Checks |
+|---|---|
+| `cli_no_arguments_prints_usage` | No input → usage text, exit code 2. |
+| `cli_tokenize_compiles_to_json_on_stdout_or_into_a_file` | Same output as the library; `-tokenize` is rejected as an unknown option. `--compact` gives one line, in any position. Writing to a file prints nothing. Missing, bad and empty inputs fail with the right message. |
+| `cli_input_and_output_options` | `-input[]=` / `-output[]=` with several files; an output equal to the input; a count mismatch; unknown options (`--compakt`, `-compile`). |
+
+### Bug fixes (new)
+
+One test for each [bug fix](README.md#bug-fixes-compared-to-the-original). Each checks the fixed case, and that the
+nearby cases that already worked still do.
+
+| Test | Checks |
+|---|---|
+| `a_number_too_large_is_an_error_not_null` | `1e400`, `-1e400` and a 400-digit int give `number too large`; `1e308` and `99999999999999999999` still work. |
+| `a_byte_order_mark_is_not_text` | A leading BOM is skipped and the columns start at 1; a BOM elsewhere is still text. |
+| `a_dash_before_a_digit_is_a_subtraction_not_a_marker` | `{{total-1}}` and `{{a-}}` are expressions; `{{my-block}}` and `{{/my-block}}` are still markers. |
+| `an_empty_argument_is_an_error` | `f(1,,2)`, `f(,1)`, `f(,)` and a nested `g(1, ,2)` fail; `f()`, `f( )` and `f(1, 2,)` work; commas inside strings and arrays don't count. |
+| `an_assignment_without_a_value_is_an_error` | `$a = `, `$a .=`, `$r[] = ` fail; `$a++` and `$a == 1` still work. |
+| `a_cast_must_be_a_type_name` | `(1)$a` and `!(1 + 2)$a = 3` fail; `(int)$a`, `(int) $a = 1` and `(1 + 2)` still work. |
+| `a_word_does_not_end_in_a_dot` | `a. 1` is `a` `.` `1`; `a.b.c` and `html.target.create(1)` keep their dots. |
+| `windows_line_endings_are_not_counted_as_text` | `ab\r\ncd` keeps `\r\n` in the text but has the same `length` and columns as `ab\ncd`. |
+| `spaces_may_come_before_the_parenthesis_of_a_method` | `foo (1)`, `foreach ($list as $x)` and `1 + foo (2)` are methods; `$x as ($y)` and `true (1)` aren't; `and(2)` without a space still is. |
+
+## Comparing with the original compiler
+
+The tests don't run the original `raxon_rax`. Its source (`Input/Rust/rax`) is no longer in the project, so
+comparing by hand needs a copy of the original that knows `-tokenize`:
+
+```sh
+diff <(raxon_rax -tokenize file.rax) <(tokenize file.rax)
+```
+
+Of the 17 `.rax` files in `Input/Rax`, 15 give identical output, pretty and compact. The two that differ are
+`Input.rax` and `Require.rax`: they have Windows line endings, so the line break after the first tag now has `length` 0 instead of 1
+([fix 8](README.md#bug-fixes-compared-to-the-original)). The other fixes only change input that used to give
+wrong output, so a diff on such input is expected.
+
+A random-input fuzz run (4,000 inputs built from `{{`, quotes, brackets, `$`, `.`, `-`, escapes, …) gave no
+panics, and every successful run produced valid JSON.

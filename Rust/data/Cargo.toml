@@ -1,0 +1,10 @@
+[package]
+name = "raxon_data"
+version = "0.1.0"
+edition = "2021"
+description = "Raxon Data: a dynamic value type and a store for nested data with dotted names"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]

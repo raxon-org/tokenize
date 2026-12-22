@@ -1,0 +1,402 @@
+use crate::value::Value;
+use std::fs;
+use std::io;
+use std::sync::Arc;
+use std::path::Path;
+
+fn segs(attribute: &str) -> Vec<&str> {
+    attribute.split('.').filter(|s| !s.is_empty()).collect()
+}
+
+fn value_to_key(v: Option<&Value>) -> String {
+    match v {
+        Some(Value::String(s)) => s.to_string(),
+        Some(Value::Int(i)) => i.to_string(),
+        Some(Value::Float(f)) => f.to_string(),
+        Some(Value::Bool(b)) => b.to_string(),
+        _ => String::new(),
+    }
+}
+
+/// Port of the PHP `Data` class.
+#[derive(Debug, Clone)]
+pub struct Data {
+    data: Value,
+    do_not_nest_key: bool,
+    copy: Option<Value>,
+    is_debug: bool,
+}
+
+impl Default for Data {
+    fn default() -> Self {
+        Data { data: Value::object(), do_not_nest_key: false, copy: None, is_debug: false }
+    }
+}
+
+impl Data {
+    pub const FLAGS: &'static str = "flags";
+    pub const OPTIONS: &'static str = "options";
+
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn from_value(value: Value) -> Self {
+        let mut d = Self::new();
+        d.merge(value);
+        d
+    }
+
+    // ---------- static CLI helpers ----------
+
+    /// `Data::parameter`: look up `parameter` in CLI style arguments.
+    /// Returns `Some(Bool(true))` for a bare parameter, `Some(String)` for
+    /// `name=value` or a positional `offset`, `None` when absent.
+    pub fn parameter(args: &[&str], parameter: &str, offset: i64) -> Option<Value> {
+        let parameter = if parameter.contains('\\') {
+            parameter.replace('\\', "/").rsplit('/').next().unwrap_or("").to_string()
+        } else {
+            parameter.to_string()
+        };
+        for (key, arg) in args.iter().enumerate() {
+            if arg.starts_with('-') {
+                continue;
+            }
+            let arg = arg.trim_end();
+            let mut name = arg;
+            let mut value: Option<String> = None;
+            if let Some((n, v)) = arg.split_once('=') {
+                name = n;
+                value = Some(v.to_string());
+            }
+            if name.to_lowercase() == parameter.to_lowercase() {
+                if offset != 0 {
+                    let idx = key as i64 + offset;
+                    if idx < 0 || idx as usize >= args.len() {
+                        return None;
+                    }
+                    value = Some(args[idx as usize].trim().to_string());
+                }
+                return Some(match value {
+                    Some(v) => Value::from(v.trim()),
+                    None => Value::Bool(true),
+                });
+            }
+        }
+        None
+    }
+
+    /// `Data::flags`: parse `--name[=value]` arguments.
+    pub fn flags(args: &[&str]) -> Value {
+        Self::parse_dashed(args, true)
+    }
+
+    /// `Data::options`: parse `-name[=value]` arguments (not `--`).
+    pub fn options(args: &[&str]) -> Value {
+        Self::parse_dashed(args, false)
+    }
+
+    fn parse_dashed(args: &[&str], double: bool) -> Value {
+        let mut result = Data::new();
+        for arg in args {
+            let stripped = if double {
+                arg.strip_prefix("--")
+            } else if arg.starts_with("--") {
+                None
+            } else {
+                arg.strip_prefix('-')
+            };
+            let Some(param) = stripped else { continue };
+            let (name, value) = match param.split_once('=') {
+                Some((n, v)) => (n, Self::cast(v)),
+                None => (param, Value::Bool(true)),
+            };
+            result.data.set_path(&segs(name), value);
+        }
+        result.data
+    }
+
+    fn cast(v: &str) -> Value {
+        if let Ok(i) = v.parse::<i64>() {
+            return Value::Int(i);
+        }
+        if let Ok(f) = v.parse::<f64>() {
+            if f.is_finite() && !v.is_empty() {
+                return Value::Float(f);
+            }
+        }
+        match v {
+            "true" => Value::Bool(true),
+            "false" => Value::Bool(false),
+            "null" => Value::Null,
+            _ => Value::from(v),
+        }
+    }
+
+    // ---------- core accessors ----------
+
+    pub fn data(&self) -> &Value {
+        &self.data
+    }
+
+    pub fn is_debug(&mut self, is_debug: bool) {
+        self.is_debug = is_debug;
+    }
+
+    /// Merge `value` into the data (PHP `data($array_or_object)`).
+    /// Objects are merged key by key; anything else replaces the data.
+    pub fn merge(&mut self, mut value: Value) {
+        // into nothing (the usual first merge of a data file): take the source as it is
+        if matches!(&self.data, Value::Object(t) if t.is_empty()) && matches!(value, Value::Object(_)) {
+            self.data = value;
+            return;
+        }
+        match (&mut self.data, &mut value) {
+            (Value::Object(target), Value::Object(source)) => {
+                let target = Arc::make_mut(target);
+                // find keys through an index: searching the list for every key made a 100000-key file take 36 s
+                let mut pos: std::collections::HashMap<String, usize> =
+                    target.iter().enumerate().map(|(i, (k, _))| (k.clone(), i)).collect();
+                for (k, v) in Arc::unwrap_or_clone(std::mem::take(source)) {
+                    match pos.get(&k) {
+                        Some(&i) => target[i].1 = v,
+                        None => { pos.insert(k.clone(), target.len()); target.push((k, v)); }
+                    }
+                }
+            }
+            (slot, _) => *slot = value,
+        }
+    }
+
+    pub fn get(&self, attribute: &str) -> Option<&Value> {
+        self.data.get_path(&segs(attribute))
+    }
+
+    /// The value at `attribute`, to change in place (no `[]` or `[$key]` forms, and the key keeps its place).
+    pub fn get_mut(&mut self, attribute: &str) -> Option<&mut Value> {
+        self.data.get_path_mut(&segs(attribute))
+    }
+
+    pub fn has(&self, attribute: &str) -> bool {
+        self.get(attribute).is_some()
+    }
+
+    /// Like `has`, but only true when the path exists and is not null.
+    pub fn has_property(&self, attribute: &str) -> bool {
+        matches!(self.get(attribute), Some(v) if !v.is_null())
+    }
+
+    /// Set a value. Supports `a.b.c`, `a[]` (append), and `a[b][$c]` where
+    /// `$c` is resolved from the data itself. Returns the stored value.
+    pub fn set(&mut self, attribute: &str, value: impl Into<Value>) -> Option<Value> {
+        let value = value.into();
+        let mut attribute = attribute.to_string();
+        if let Some(pos) = attribute.find("[]") {
+            let before = attribute[..pos].to_string();
+            attribute = format!("{}.{}", before, self.index(&before));
+        }
+        if let Some((base, rest)) = attribute.clone().split_once('[') {
+            let rest = rest.strip_suffix(']').unwrap_or(rest);
+            let mut path = base.to_string();
+            for key in rest.split("][") {
+                let part = match key.strip_prefix('$') {
+                    Some(var) => value_to_key(self.get(var)),
+                    None => key.to_string(),
+                };
+                path.push('.');
+                path.push_str(&part);
+            }
+            attribute = path;
+        }
+        if self.do_not_nest_key {
+            if let Value::Object(o) = &mut self.data {
+                let o = Arc::make_mut(o);
+                match o.iter_mut().find(|(k, _)| *k == attribute) {
+                    Some(slot) => slot.1 = value.clone(),
+                    None => o.push((attribute, value.clone())),
+                }
+            }
+            return Some(value);
+        }
+        let path = segs(&attribute);
+        // an object key is re-inserted at the end, like PHP; an array element is replaced in place: PHP's unset()
+        // keeps the other elements where they are, while removing it here would shift them and lose one
+        if let Some((_, parent)) = path.split_last() {
+            if matches!(self.data.get_path(parent), Some(Value::Object(_))) { self.data.delete_path(&path); }
+        }
+        self.data.set_path(&path, value);
+        self.get(&attribute).cloned()
+    }
+
+    pub fn delete(&mut self, attribute: &str) -> bool {
+        self.data.delete_path(&segs(attribute))
+    }
+
+    /// Get then delete.
+    pub fn extract(&mut self, attribute: &str) -> Option<Value> {
+        let got = self.get(attribute).cloned();
+        self.delete(attribute);
+        got
+    }
+
+    /// Items of the array at `attribute` whose fields match the criteria.
+    /// Like the PHP original, an item is added once per matching criterion.
+    pub fn select(&self, attribute: &str, criteria: &[(&str, Value)]) -> Vec<Value> {
+        let mut found = Vec::new();
+        if attribute.is_empty() {
+            return found;
+        }
+        let Some(Value::Array(items)) = self.get(attribute) else { return found };
+        for item in items.iter() {
+            let select = Data::from_value(item.clone());
+            for (key, expected) in criteria {
+                if select.get(key) == Some(expected) {
+                    found.push(item.clone());
+                }
+            }
+        }
+        found
+    }
+
+    pub fn is_empty(&self) -> bool {
+        match &self.data {
+            Value::Object(o) => o.is_empty(),
+            Value::Array(a) => a.is_empty(),
+            Value::Null => true,
+            _ => false,
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.data = Value::object();
+    }
+
+    pub fn copy(&mut self) {
+        self.copy = Some(self.data.clone());
+    }
+
+    /// Clear, then restore the copy unless `to_empty`.
+    pub fn reset(&mut self, to_empty: bool) {
+        self.clear();
+        if !to_empty {
+            if let Some(copy) = self.copy.clone() {
+                self.merge(copy);
+            }
+        }
+    }
+
+    /// Next free index of the array/object at `attribute`.
+    pub fn index(&self, attribute: &str) -> i64 {
+        let mut index = 0;
+        if let Some(v) = self.get(attribute) {
+            for (nr, _) in v.entries() {
+                index = match nr.parse::<i64>() {
+                    Ok(n) => n + 1,
+                    Err(_) => index + 1,
+                };
+            }
+        }
+        index
+    }
+
+    pub fn count(&self, attribute: &str) -> usize {
+        self.get(attribute).map(|v| v.entries().len()).unwrap_or(0)
+    }
+
+    pub fn do_not_nest_key(&mut self, value: Option<bool>) -> bool {
+        if let Some(v) = value {
+            self.do_not_nest_key = v;
+        }
+        self.do_not_nest_key
+    }
+
+    /// Flatten nested data into dotted keys (e.g. `a.b.c`).
+    pub fn patch_nested_key(&self) -> Value {
+        let mut result = Data::new();
+        result.do_not_nest_key(Some(self.do_not_nest_key));
+        Self::patch(&self.data, &mut result, "");
+        result.data
+    }
+
+    /// Every scalar leaf of `data` under its dotted key, in order (null and empty arrays or objects give nothing).
+    /// Walks with an explicit stack, so deeply nested data cannot overflow the stack.
+    fn patch(data: &Value, result: &mut Data, prefix: &str) {
+        let join = |a: &str, b: &str| if a.is_empty() { b.to_string() } else { format!("{a}.{b}") };
+        // pushed in reverse, so the first entry is handled first (the same order as the recursive version)
+        let mut todo: Vec<(String, &Value)> = data.entries().into_iter().rev().map(|(k, v)| (join(prefix, &k), v)).collect();
+        while let Some((key, value)) = todo.pop() {
+            if value.is_scalar() {
+                result.set(&key, value.clone());
+            } else {
+                todo.extend(value.entries().into_iter().rev().map(|(k, v)| (join(&key, &k), v)));
+            }
+        }
+    }
+
+    /// Write the data as JSON to `url`, creating the directory if needed.
+    /// `compact` writes a single line, otherwise pretty printed.
+    /// Returns the number of bytes written.
+    pub fn write(&self, url: impl AsRef<Path>, compact: bool) -> io::Result<usize> {
+        let url = url.as_ref();
+        if let Some(dir) = url.parent() {
+            if !dir.as_os_str().is_empty() {
+                fs::create_dir_all(dir)?;
+            }
+        }
+        let json = self.data.to_json(!compact);
+        fs::write(url, &json)?;
+        Ok(json.len())
+    }
+
+    /// Remove null values from the data, at every level.
+    /// Walks with an explicit stack (deeply nested data cannot overflow the stack) and cleans an array or object that
+    /// appears in several places (shared copies, `$a = [$a, $a]`) once, so that kind of value takes linear time.
+    pub fn remove_null(&mut self) {
+        use std::collections::HashMap;
+        enum Job<'a> { Enter(&'a Value), Array(&'a Arc<Vec<Value>>, usize), Object(&'a Arc<Vec<(String, Value)>>, usize) }
+        let addr = |v: &Value| match v {
+            Value::Array(a) if Arc::strong_count(a) > 1 => Some(Arc::as_ptr(a) as usize),
+            Value::Object(o) if Arc::strong_count(o) > 1 => Some(Arc::as_ptr(o) as usize),
+            _ => None,
+        };
+        let data = std::mem::replace(&mut self.data, Value::Null);
+        let mut done: HashMap<usize, Value> = HashMap::new(); // shared array or object -> its cleaned copy
+        let mut jobs = vec![Job::Enter(&data)];
+        let mut results: Vec<Value> = vec![];
+        while let Some(job) = jobs.pop() {
+            match job {
+                Job::Enter(v) => {
+                    if let Some(cleaned) = addr(v).and_then(|p| done.get(&p)) { results.push(cleaned.clone()); continue; }
+                    match v {
+                        Value::Array(a) => {
+                            let kept: Vec<&Value> = a.iter().filter(|x| !x.is_null()).collect();
+                            jobs.push(Job::Array(a, kept.len()));
+                            jobs.extend(kept.into_iter().rev().map(Job::Enter));
+                        }
+                        Value::Object(o) => {
+                            let kept: Vec<&Value> = o.iter().map(|(_, x)| x).filter(|x| !x.is_null()).collect();
+                            jobs.push(Job::Object(o, kept.len()));
+                            jobs.extend(kept.into_iter().rev().map(Job::Enter));
+                        }
+                        other => results.push(other.clone()),
+                    }
+                }
+                Job::Array(a, n) => {
+                    let items = results.split_off(results.len() - n);
+                    let v = Value::array(items);
+                    if Arc::strong_count(a) > 1 { done.insert(Arc::as_ptr(a) as usize, v.clone()); }
+                    results.push(v);
+                }
+                Job::Object(o, n) => {
+                    let items = results.split_off(results.len() - n);
+                    let keys = o.iter().filter(|(_, x)| !x.is_null()).map(|(k, _)| k.clone());
+                    let v = Value::object_from(keys.zip(items).collect());
+                    if Arc::strong_count(o) > 1 { done.insert(Arc::as_ptr(o) as usize, v.clone()); }
+                    results.push(v);
+                }
+            }
+        }
+        self.data = results.pop().unwrap_or(Value::Null);
+    }
+
+}

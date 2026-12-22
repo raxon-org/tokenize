@@ -1,0 +1,23 @@
+services:
+  vps2_core:
+    container_name: docker-tokenize-core
+    image: docker/tokenize/core
+    mem_limit: 4g
+    restart: always
+    build:
+      dockerfile: ./Docker/Dockerfile
+      context: .
+    working_dir: /Application
+    volumes:
+      - .:/Application
+    tmpfs:
+      - /tmp/raxon/org
+    command: ['/usr/bin/init']
+    ports:
+      - "8081:80"
+      - "4431:443"
+    networks:
+      - raxon-org-network
+networks:
+  raxon-org-network:
+    driver: bridge

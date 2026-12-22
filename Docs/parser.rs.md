@@ -1,0 +1,124 @@
+# src/parser.rs — source → lines, text and tags
+
+`parser.rs` reads a whole `.rax` source. It splits it into **text** and **tags** (`{{ … }}`), works out the kind of
+each tag, and builds the result: an object keyed by line number. The inside of each tag is passed to
+[expr.rs](expr.rs.md) to be split into tokens.
+
+## Public functions
+
+| Function | Line | Description |
+|---|---|---|
+| `compile_file(path: &str) -> Result<Value, String>` | 5 | Reads the file (UTF-8) and calls `compile`. A read error becomes `"<path>: <system error>"`. |
+| `compile(source: &str) -> Result<Value, String>` | 11 | Tokenizes `source` on a big-stack thread (see [stack.rs](stack.rs.md)) and returns the result. |
+| `compile_inner(source)` | 15 | *(crate-internal)* The actual work, on the current thread. |
+| `runaway_quote(inner)` | 140 | *(crate-internal)* Detects `'C:\'}}`-style mistakes, to explain an error better. |
+
+## How the source is read
+
+`compile_inner` walks the source one character at a time, counting **line** (from 1) and **column** (from 1, in
+characters, not bytes):
+
+- A UTF-8 **byte order mark** at the very start of the file is skipped. Some Windows editors save one, and it is not
+  text.
+- **Text** is collected until a newline or a `{{`.
+  - At a newline, the text so far (including the `\n`) becomes a *multi-line* text node.
+  - Before a `{{` and at the end of the file, the text so far becomes a *single-line* text node.
+  - With Windows line endings the text keeps its `\r\n` as written, but the `\r` is not counted in the node's
+    `length` and columns, just like the `\n`.
+- **A tag** starts at `{{` and ends at the first `}}` that is **not inside a quoted string** (`'…'` or `"…"`;
+  a backslash inside a string skips the next character). A tag may span several lines.
+- Each node is added to the array of the line where it **starts**. Lines with nothing on them don't appear at all
+  (an empty line still has its `"\n"` text node, so it does appear).
+
+### `{{literal}} … {{/literal}}`
+
+After a `{{literal}}` marker, everything up to the next `{{/literal}}` is plain text, even if it contains `{{`.
+Spaces are allowed inside the closing tag's braces (`{{ /literal }}`). The closing tag itself becomes a normal
+marker node. A literal block can't contain `{{/literal}}` itself.
+
+## How a tag's kind is chosen
+
+The text between `{{` and `}}` is trimmed. Then `parse_tag` (line 207) tries these in order. The **first** that
+fits wins:
+
+### 1. Marker: `{{name}}` or `{{/name}}`
+
+- An optional `/` at the start makes it a closing marker.
+- The name starts with a letter or `_`. Every character is a letter, digit, `_`, `.`, `\` or `-`.
+- Every `-` is followed by a letter or `_`. A dash joins words, so `{{my-block}}` is a marker, but `{{total-1}}`
+  and `{{a-}}` are expressions (a subtraction).
+- The name is not `true`, `false` or `null` (in any case).
+
+Examples: `{{RAX}}`, `{{/script}}`, `{{literal}}`, `{{else}}`, `{{my-block}}`, `{{html.target}}`.
+
+Result key: `"marker"` with `value`, `is_close` and `name`.
+
+### 2. Method: `{{name(arguments)}}`
+
+- The tag is **only** a call: an identifier, `(`, the arguments, and the matching `)` as the very last character.
+- The name is letters, digits, `_`, `.` or `\` (so `html.target.create(...)` is one name).
+- Spaces may come between the name and the `(`: `{{foreach ($list as $x)}}`. The exception is a keyword
+  (`as`, `and`, `or`, `xor`, `instanceof`, `true`, `false`, `null`): with a space after it, it isn't a method.
+- The arguments are split on top-level commas (commas inside quotes or brackets don't count). Each argument is
+  tokenized separately. One trailing comma is allowed (`f(1, 2,)`); an empty argument anywhere else is an error.
+
+Examples: `{{require('a.tpl')}}`, `{{script('module')}}`, `{{foreach([1] as $x)}}`, `{{if ($a)}}`.
+Not methods: `{{f(1) + 1}}` (more after the `)`), which is an expression.
+
+Result key: `"method"` with `name` and `argument`.
+
+### 3. Variable: `{{[!…][(cast)]$name [operator value]}}`
+
+```
+!          zero or more: negation (is_not)
+(int)      optional cast: a type name made of letters; spaces may follow it: (int) $a
+$name      the variable; a "." is part of the name when a name character follows it: $a.b.c, $a.0
+operator   optional, one of:  =  +=  -=  *=  /=  .=  %=  **=  ??=  []=  ++  --
+value      required after an assignment operator; not allowed after ++ / -- / no operator
+```
+
+- `$r[] = value` appends: the operator becomes `"[]="` (not allowed together with a cast).
+- `=` counts only when it isn't `==` or `=>`.
+- An assignment without a value (`{{$a = }}`) is an error: `missing value after '='`.
+- Parentheses that aren't a type name, directly before the `$` (`{{(1)$a}}`), are an error: `invalid cast '(1)'`.
+- When the text doesn't fit this pattern exactly (`{{$a + 1}}`, `{{$a == 1}}`), it falls through to expression.
+
+Examples: `{{$a}}`, `{{!$a}}`, `{{$a++}}`, `{{$a += 2}}`, `{{(int)$a = '5'}}`, `{{$request.method = 'x'}}`.
+
+Result key: `"variable"` with `is_assign`, `is_not`, `operator`, `name`, `value` (only with an assignment) and `cast`.
+
+### 4. Expression: anything else
+
+Examples: `{{1 + 2}}`, `{{$a ?? 'none'}}`, `{{'text'}}`, `{{true}}`, `{{f(1) + g(2)}}`.
+
+Result key: `"expression"`: a `{string, array}` pair, see [expr.rs](expr.rs.md).
+
+The exact JSON for each kind is in [json-format.md](json-format.md).
+
+## Errors
+
+Errors from inside a tag get ` (line L, column C)` added, which is where the tag starts.
+
+| Message | Cause |
+|---|---|
+| `<path>: <system error>` | `compile_file` can't read the file. |
+| `unterminated tag at line L, column C` | A `{{` with no `}}` after it. |
+| `unterminated string in the tag at line L, column C: the string at line L2, column C2 runs past the }}` | A quote opened in the tag runs past the `}}`. If the cause is an escaped quote, it adds: `(a backslash before ' escapes it: to end a string with a backslash, write two, as in 'C:\\')`. |
+| `empty tag (line L, column C)` | `{{}}` or `{{   }}`. |
+| `…; this tag runs on past a }}, as a backslash before ' escaped the quote that should have ended a string: …` | Added to a tag error when `'C:\'}}` swallowed the real end of the tag. |
+| `{{literal}} without {{/literal}} (line L, column C)` | A literal block that is never closed. |
+| `missing value after '<op>' (line L, column C)` | An assignment with nothing after the operator: `{{$a = }}`, `{{$r[] =}}`. |
+| `invalid cast '(<text>)': a cast is a type name, as in (int) $a (line L, column C)` | `{{(1)$a}}`: something other than a type name in the cast's parentheses. |
+| `empty argument in <name>(...) (line L, column C)` | `{{f(1,,2)}}`, `{{f(,1)}}`. |
+| any [expr.rs error](expr.rs.md#errors) + ` (line L, column C)` | A problem inside the tag. |
+
+## Internal functions
+
+| Function | Line | What it does |
+|---|---|---|
+| `find_literal_end(c, j)` | 83 | Where the next `{{/literal}}` starts. |
+| `push(out, line, node)` | 100 | Adds a node to the array of its line. |
+| `flush_text(...)` | 107 | Turns the collected text into a single- or multi-line text node. |
+| `unterminated_tag(...)` | 162 | Builds the "unterminated tag / string" message. |
+| `find_tag_end(c, j)` | 192 | Index of the `}}` that closes a tag, skipping quoted strings. |
+| `parse_tag(inner, info)` | 207 | Picks marker / method / variable / expression and builds that node. |

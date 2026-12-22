@@ -1,0 +1,734 @@
+{
+    "1": [
+        {
+            "tag": "{{RAX}}",
+            "line": 1,
+            "length": 7,
+            "column": {
+                "start": 1,
+                "end": 8
+            },
+            "marker": {
+                "value": {
+                    "string": "{{RAX}}",
+                    "array": [
+                        {
+                            "type": "string",
+                            "value": "RAX",
+                            "execute": "RAX",
+                            "is_raw": true
+                        }
+                    ]
+                },
+                "is_close": false,
+                "name": "RAX"
+            }
+        },
+        {
+            "text": "\n",
+            "is_multiline": true,
+            "line": {
+                "start": 1,
+                "end": 2
+            },
+            "length": {
+                "start": 0,
+                "end": 0
+            },
+            "column": {
+                "1": {
+                    "start": 8,
+                    "end": 8
+                },
+                "2": {
+                    "start": 1,
+                    "end": 1
+                }
+            }
+        }
+    ],
+    "2": [
+        {
+            "tag": "{{require(config('controller.dir.view') + config('controller.title') + '/Init.tpl')}}",
+            "line": 2,
+            "length": 85,
+            "column": {
+                "start": 1,
+                "end": 86
+            },
+            "method": {
+                "name": "require",
+                "argument": [
+                    {
+                        "string": "config('controller.dir.view') + config('controller.title') + '/Init.tpl'",
+                        "array": [
+                            {
+                                "type": "method",
+                                "method": {
+                                    "name": "config",
+                                    "argument": [
+                                        {
+                                            "string": "'controller.dir.view'",
+                                            "array": [
+                                                {
+                                                    "type": "string",
+                                                    "value": "'controller.dir.view'",
+                                                    "execute": "controller.dir.view",
+                                                    "is_single_quoted": true
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                },
+                                "tag": "",
+                                "line": "unknown",
+                                "length": "unknown",
+                                "column": {
+                                    "start": 0,
+                                    "end": 0
+                                }
+                            },
+                            {
+                                "type": "symbol",
+                                "value": "+"
+                            },
+                            {
+                                "type": "method",
+                                "method": {
+                                    "name": "config",
+                                    "argument": [
+                                        {
+                                            "string": "'controller.title'",
+                                            "array": [
+                                                {
+                                                    "type": "string",
+                                                    "value": "'controller.title'",
+                                                    "execute": "controller.title",
+                                                    "is_single_quoted": true
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                },
+                                "tag": "",
+                                "line": "unknown",
+                                "length": "unknown",
+                                "column": {
+                                    "start": 0,
+                                    "end": 0
+                                }
+                            },
+                            {
+                                "type": "symbol",
+                                "value": "+"
+                            },
+                            {
+                                "type": "string",
+                                "value": "'/Init.tpl'",
+                                "execute": "/Init.tpl",
+                                "is_single_quoted": true
+                            }
+                        ]
+                    }
+                ]
+            }
+        },
+        {
+            "text": "\n",
+            "is_multiline": true,
+            "line": {
+                "start": 2,
+                "end": 3
+            },
+            "length": {
+                "start": 0,
+                "end": 0
+            },
+            "column": {
+                "2": {
+                    "start": 86,
+                    "end": 86
+                },
+                "3": {
+                    "start": 1,
+                    "end": 1
+                }
+            }
+        }
+    ],
+    "3": [
+        {
+            "tag": "{{$request.method = 'replace-with-or-append-to'}}",
+            "line": 3,
+            "length": 49,
+            "column": {
+                "start": 1,
+                "end": 50
+            },
+            "variable": {
+                "is_assign": true,
+                "is_not": null,
+                "operator": "=",
+                "name": "request.method",
+                "value": {
+                    "string": "'replace-with-or-append-to'",
+                    "array": [
+                        {
+                            "type": "string",
+                            "value": "'replace-with-or-append-to'",
+                            "execute": "replace-with-or-append-to",
+                            "is_single_quoted": true
+                        }
+                    ]
+                },
+                "cast": false
+            }
+        },
+        {
+            "text": "\n",
+            "is_multiline": true,
+            "line": {
+                "start": 3,
+                "end": 4
+            },
+            "length": {
+                "start": 0,
+                "end": 0
+            },
+            "column": {
+                "3": {
+                    "start": 50,
+                    "end": 50
+                },
+                "4": {
+                    "start": 1,
+                    "end": 1
+                }
+            }
+        }
+    ],
+    "4": [
+        {
+            "tag": "{{$request.target = html.target.create('section', ['name' => config('controller.name') + '-main'])}}",
+            "line": 4,
+            "length": 100,
+            "column": {
+                "start": 1,
+                "end": 101
+            },
+            "variable": {
+                "is_assign": true,
+                "is_not": null,
+                "operator": "=",
+                "name": "request.target",
+                "value": {
+                    "string": "html.target.create('section', ['name' => config('controller.name') + '-main'])",
+                    "array": [
+                        {
+                            "type": "method",
+                            "method": {
+                                "name": "html.target.create",
+                                "argument": [
+                                    {
+                                        "string": "'section'",
+                                        "array": [
+                                            {
+                                                "type": "string",
+                                                "value": "'section'",
+                                                "execute": "section",
+                                                "is_single_quoted": true
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "string": " ['name' => config('controller.name') + '-main']",
+                                        "array": [
+                                            {
+                                                "type": "array",
+                                                "string": "['name' => config('controller.name') + '-main']",
+                                                "array": [
+                                                    {
+                                                        "type": "symbol",
+                                                        "value": "["
+                                                    },
+                                                    {
+                                                        "type": "string",
+                                                        "value": "'name'",
+                                                        "execute": "name",
+                                                        "is_single_quoted": true
+                                                    },
+                                                    {
+                                                        "type": "symbol",
+                                                        "value": "=>"
+                                                    },
+                                                    {
+                                                        "type": "method",
+                                                        "method": {
+                                                            "name": "config",
+                                                            "argument": [
+                                                                {
+                                                                    "string": "'controller.name'",
+                                                                    "array": [
+                                                                        {
+                                                                            "type": "string",
+                                                                            "value": "'controller.name'",
+                                                                            "execute": "controller.name",
+                                                                            "is_single_quoted": true
+                                                                        }
+                                                                    ]
+                                                                }
+                                                            ]
+                                                        },
+                                                        "tag": "{{$request.target = html.target.create('section', ['name' => config('controller.name') + '-main'])}}",
+                                                        "line": 4,
+                                                        "length": 100,
+                                                        "column": {
+                                                            "start": 1,
+                                                            "end": 101
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "symbol",
+                                                        "value": "+"
+                                                    },
+                                                    {
+                                                        "type": "string",
+                                                        "value": "'-main'",
+                                                        "execute": "-main",
+                                                        "is_single_quoted": true
+                                                    },
+                                                    {
+                                                        "type": "symbol",
+                                                        "value": "]"
+                                                    }
+                                                ]
+                                            }
+                                        ]
+                                    }
+                                ]
+                            },
+                            "tag": "{{$request.target = html.target.create('section', ['name' => config('controller.name') + '-main'])}}",
+                            "line": 4,
+                            "length": 100,
+                            "column": {
+                                "start": 1,
+                                "end": 101
+                            }
+                        }
+                    ]
+                },
+                "cast": false
+            }
+        },
+        {
+            "text": "\n",
+            "is_multiline": true,
+            "line": {
+                "start": 4,
+                "end": 5
+            },
+            "length": {
+                "start": 0,
+                "end": 0
+            },
+            "column": {
+                "4": {
+                    "start": 101,
+                    "end": 101
+                },
+                "5": {
+                    "start": 1,
+                    "end": 1
+                }
+            }
+        }
+    ],
+    "5": [
+        {
+            "tag": "{{$request.append.to = 'body'}}",
+            "line": 5,
+            "length": 31,
+            "column": {
+                "start": 1,
+                "end": 32
+            },
+            "variable": {
+                "is_assign": true,
+                "is_not": null,
+                "operator": "=",
+                "name": "request.append.to",
+                "value": {
+                    "string": "'body'",
+                    "array": [
+                        {
+                            "type": "string",
+                            "value": "'body'",
+                            "execute": "body",
+                            "is_single_quoted": true
+                        }
+                    ]
+                },
+                "cast": false
+            }
+        },
+        {
+            "text": "\n",
+            "is_multiline": true,
+            "line": {
+                "start": 5,
+                "end": 6
+            },
+            "length": {
+                "start": 0,
+                "end": 0
+            },
+            "column": {
+                "5": {
+                    "start": 32,
+                    "end": 32
+                },
+                "6": {
+                    "start": 1,
+                    "end": 1
+                }
+            }
+        }
+    ],
+    "6": [
+        {
+            "tag": "{{require(config('controller.dir.view') + config('controller.title') + '/Section.tpl')}}",
+            "line": 6,
+            "length": 88,
+            "column": {
+                "start": 1,
+                "end": 89
+            },
+            "method": {
+                "name": "require",
+                "argument": [
+                    {
+                        "string": "config('controller.dir.view') + config('controller.title') + '/Section.tpl'",
+                        "array": [
+                            {
+                                "type": "method",
+                                "method": {
+                                    "name": "config",
+                                    "argument": [
+                                        {
+                                            "string": "'controller.dir.view'",
+                                            "array": [
+                                                {
+                                                    "type": "string",
+                                                    "value": "'controller.dir.view'",
+                                                    "execute": "controller.dir.view",
+                                                    "is_single_quoted": true
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                },
+                                "tag": "",
+                                "line": "unknown",
+                                "length": "unknown",
+                                "column": {
+                                    "start": 0,
+                                    "end": 0
+                                }
+                            },
+                            {
+                                "type": "symbol",
+                                "value": "+"
+                            },
+                            {
+                                "type": "method",
+                                "method": {
+                                    "name": "config",
+                                    "argument": [
+                                        {
+                                            "string": "'controller.title'",
+                                            "array": [
+                                                {
+                                                    "type": "string",
+                                                    "value": "'controller.title'",
+                                                    "execute": "controller.title",
+                                                    "is_single_quoted": true
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                },
+                                "tag": "",
+                                "line": "unknown",
+                                "length": "unknown",
+                                "column": {
+                                    "start": 0,
+                                    "end": 0
+                                }
+                            },
+                            {
+                                "type": "symbol",
+                                "value": "+"
+                            },
+                            {
+                                "type": "string",
+                                "value": "'/Section.tpl'",
+                                "execute": "/Section.tpl",
+                                "is_single_quoted": true
+                            }
+                        ]
+                    }
+                ]
+            }
+        },
+        {
+            "text": "\n",
+            "is_multiline": true,
+            "line": {
+                "start": 6,
+                "end": 7
+            },
+            "length": {
+                "start": 0,
+                "end": 0
+            },
+            "column": {
+                "6": {
+                    "start": 89,
+                    "end": 89
+                },
+                "7": {
+                    "start": 1,
+                    "end": 1
+                }
+            }
+        }
+    ],
+    "7": [
+        {
+            "tag": "{{script('module')}}",
+            "line": 7,
+            "length": 20,
+            "column": {
+                "start": 1,
+                "end": 21
+            },
+            "method": {
+                "name": "script",
+                "argument": [
+                    {
+                        "string": "'module'",
+                        "array": [
+                            {
+                                "type": "string",
+                                "value": "'module'",
+                                "execute": "module",
+                                "is_single_quoted": true
+                            }
+                        ]
+                    }
+                ]
+            }
+        },
+        {
+            "text": "\n",
+            "is_multiline": true,
+            "line": {
+                "start": 7,
+                "end": 8
+            },
+            "length": {
+                "start": 0,
+                "end": 0
+            },
+            "column": {
+                "7": {
+                    "start": 21,
+                    "end": 21
+                },
+                "8": {
+                    "start": 1,
+                    "end": 1
+                }
+            }
+        }
+    ],
+    "8": [
+        {
+            "tag": "{{require(config('controller.dir.view') + config('controller.title') + '/Module/' + config('controller.title') + '.js')}}",
+            "line": 8,
+            "length": 121,
+            "column": {
+                "start": 1,
+                "end": 122
+            },
+            "method": {
+                "name": "require",
+                "argument": [
+                    {
+                        "string": "config('controller.dir.view') + config('controller.title') + '/Module/' + config('controller.title') + '.js'",
+                        "array": [
+                            {
+                                "type": "method",
+                                "method": {
+                                    "name": "config",
+                                    "argument": [
+                                        {
+                                            "string": "'controller.dir.view'",
+                                            "array": [
+                                                {
+                                                    "type": "string",
+                                                    "value": "'controller.dir.view'",
+                                                    "execute": "controller.dir.view",
+                                                    "is_single_quoted": true
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                },
+                                "tag": "",
+                                "line": "unknown",
+                                "length": "unknown",
+                                "column": {
+                                    "start": 0,
+                                    "end": 0
+                                }
+                            },
+                            {
+                                "type": "symbol",
+                                "value": "+"
+                            },
+                            {
+                                "type": "method",
+                                "method": {
+                                    "name": "config",
+                                    "argument": [
+                                        {
+                                            "string": "'controller.title'",
+                                            "array": [
+                                                {
+                                                    "type": "string",
+                                                    "value": "'controller.title'",
+                                                    "execute": "controller.title",
+                                                    "is_single_quoted": true
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                },
+                                "tag": "",
+                                "line": "unknown",
+                                "length": "unknown",
+                                "column": {
+                                    "start": 0,
+                                    "end": 0
+                                }
+                            },
+                            {
+                                "type": "symbol",
+                                "value": "+"
+                            },
+                            {
+                                "type": "string",
+                                "value": "'/Module/'",
+                                "execute": "/Module/",
+                                "is_single_quoted": true
+                            },
+                            {
+                                "type": "symbol",
+                                "value": "+"
+                            },
+                            {
+                                "type": "method",
+                                "method": {
+                                    "name": "config",
+                                    "argument": [
+                                        {
+                                            "string": "'controller.title'",
+                                            "array": [
+                                                {
+                                                    "type": "string",
+                                                    "value": "'controller.title'",
+                                                    "execute": "controller.title",
+                                                    "is_single_quoted": true
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                },
+                                "tag": "",
+                                "line": "unknown",
+                                "length": "unknown",
+                                "column": {
+                                    "start": 0,
+                                    "end": 0
+                                }
+                            },
+                            {
+                                "type": "symbol",
+                                "value": "+"
+                            },
+                            {
+                                "type": "string",
+                                "value": "'.js'",
+                                "execute": ".js",
+                                "is_single_quoted": true
+                            }
+                        ]
+                    }
+                ]
+            }
+        },
+        {
+            "text": "\n",
+            "is_multiline": true,
+            "line": {
+                "start": 8,
+                "end": 9
+            },
+            "length": {
+                "start": 0,
+                "end": 0
+            },
+            "column": {
+                "8": {
+                    "start": 122,
+                    "end": 122
+                },
+                "9": {
+                    "start": 1,
+                    "end": 1
+                }
+            }
+        }
+    ],
+    "9": [
+        {
+            "tag": "{{/script}}",
+            "line": 9,
+            "length": 11,
+            "column": {
+                "start": 1,
+                "end": 12
+            },
+            "marker": {
+                "value": {
+                    "string": "{{/script}}",
+                    "array": [
+                        {
+                            "type": "symbol",
+                            "value": "/"
+                        },
+                        {
+                            "type": "string",
+                            "value": "script",
+                            "execute": "script",
+                            "is_raw": true
+                        }
+                    ]
+                },
+                "is_close": true,
+                "name": "script"
+            }
+        }
+    ]
+}

@@ -1,0 +1,14 @@
+[package]
+name = "raxon_tokenize"
+version = "0.1.0"
+edition = "2021"
+description = "Tokenizer for Raxon .rax files: compiles a .rax source to its JSON token structure"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "tokenize"
+path = "src/main.rs"
+
+[dependencies]

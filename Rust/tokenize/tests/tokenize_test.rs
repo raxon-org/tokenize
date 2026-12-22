@@ -1,0 +1,447 @@
+//! Tests of the tokenizer, ported from Input/Rust/rax/tests: all of rax_test.rs, the compiler section of
+//! errors_test.rs, and its -tokenize command line tests (the program is `tokenize`, without a -tokenize option).
+mod common;
+use common::json;
+use raxon_tokenize::{compile, compile_file, Value};
+use std::path::PathBuf;
+use std::process::Command;
+
+
+fn norm(v: &Value) -> Value {
+    match v {
+        Value::Array(a) => Value::array(a.iter().map(norm).collect()),
+        Value::Object(o) => {
+            let is_arr = o.iter().any(|(k, v)| k == "type" && v.as_str() == Some("array"));
+            let mut items: Vec<(String, Value)> = o.iter()
+                .filter(|(k, _)| k != "#comment" && !(is_arr && k == "string"))
+                .map(|(k, v)| (k.clone(), norm(v))).collect();
+            items.sort_by(|a, b| a.0.cmp(&b.0));
+            Value::object_from(items)
+        }
+        o => o.clone(),
+    }
+}
+
+fn get<'a>(v: &'a Value, path: &[&str]) -> &'a Value { v.get_path(path).unwrap_or_else(|| panic!("missing {path:?}")) }
+
+#[test]
+fn example_rax_matches_example_json() {
+    let root = env!("CARGO_MANIFEST_DIR");
+    let got = compile_file(&format!("{root}/tests/Example.rax")).unwrap();
+    let want = json::parse(&std::fs::read_to_string(format!("{root}/tests/Example.json")).unwrap()).unwrap();
+    assert_eq!(norm(&got), norm(&want));
+}
+
+#[test]
+fn json_output_roundtrips() {
+    let v = compile("{{$a = [1, 2.5]}}\n").unwrap();
+    assert_eq!(json::parse(&v.to_json(true)).unwrap(), v);
+    assert_eq!(json::parse(&v.to_json(false)).unwrap(), v);
+}
+
+#[test]
+fn scalar_types() {
+    let v = compile("{{$a = 'x'}}{{$b = \"y\"}}{{$c = 42}}{{$d = -7}}{{$e = 3.14}}{{$f = true}}{{$g = FALSE}}{{$h = null}}").unwrap();
+    let arr = |i: usize, f: &str| -> Value {
+        let Value::Array(a) = get(&v, &["1"]) else { panic!() };
+        a[i].get_path(&["variable", "value", "array"]).unwrap().clone().entries()[0].1.get_path(&[f]).cloned().unwrap_or(Value::Null)
+    };
+    let ty = |i: usize| arr(i, "type").as_str().unwrap().to_string();
+    assert_eq!(ty(0), "string");
+    assert_eq!(arr(1, "execute").as_str(), Some("y"));
+    assert_eq!((ty(2), arr(2, "value")), ("int".to_string(), Value::Int(42)));
+    assert_eq!((ty(3), arr(3, "value")), ("int".to_string(), Value::Int(-7)));
+    assert_eq!((ty(4), arr(4, "value")), ("float".to_string(), Value::Float(3.14)));
+    assert_eq!((ty(5), arr(5, "value")), ("boolean".to_string(), Value::Bool(true)));
+    assert_eq!((ty(6), arr(6, "value")), ("boolean".to_string(), Value::Bool(false)));
+    assert_eq!(ty(7), "null");
+}
+
+#[test]
+fn i64_extremes_and_overflow() {
+    let v = compile("{{$a = 9223372036854775807}}{{$b = 9223372036854775808}}").unwrap();
+    let Value::Array(a) = get(&v, &["1"]) else { panic!() };
+    let t = |i: usize| a[i].get_path(&["variable", "value", "array"]).unwrap().clone().entries()[0].1.clone();
+    assert_eq!(t(0).get_path(&["value"]), Some(&Value::Int(i64::MAX)));
+    assert_eq!(t(1).get_path(&["type"]).and_then(|x| x.as_str()), Some("float"));
+}
+
+#[test]
+fn nested_arrays_with_variables() {
+    let v = compile("{{$x = [1, [true, $y], 'k' => 2.0]}}").unwrap();
+    let arr = get(&v, &["1"]).clone();
+    let Value::Array(a) = &arr else { panic!() };
+    let toks = a[0].get_path(&["variable", "value", "array"]).unwrap().clone();
+    let first = toks.entries()[0].1.clone();
+    assert_eq!(first.get_path(&["type"]).unwrap().as_str(), Some("array"));
+    let inner = first.get_path(&["array"]).unwrap().entries();
+    // [ 1 , [..] , 'k' => 2.0 ] = 9 tokens
+    assert_eq!(inner.len(), 9);
+    assert_eq!(inner[3].1.get_path(&["type"]).unwrap().as_str(), Some("array"));
+}
+
+#[test]
+fn function_with_many_args() {
+    let v = compile("{{sum(1, 2.5, 'a,b', [1,2], max(3, 4))}}").unwrap();
+    let Value::Array(a) = get(&v, &["1"]) else { panic!() };
+    let args = a[0].get_path(&["method", "argument"]).unwrap().entries();
+    assert_eq!(args.len(), 5);
+    assert_eq!(a[0].get_path(&["method", "name"]).unwrap().as_str(), Some("sum"));
+    assert_eq!(args[2].1.get_path(&["string"]).unwrap().as_str(), Some(" 'a,b'"));
+}
+
+#[test]
+fn variable_forms() {
+    let v = compile("{{$a}}{{!$a}}{{$a++}}{{$a += 2}}{{(int)$a = '5'}}").unwrap();
+    let Value::Array(a) = get(&v, &["1"]) else { panic!() };
+    assert_eq!(a[0].get_path(&["variable", "is_assign"]), Some(&Value::Bool(false)));
+    assert_eq!(a[1].get_path(&["variable", "is_not"]), Some(&Value::Bool(true)));
+    assert_eq!(a[2].get_path(&["variable", "operator"]).unwrap().as_str(), Some("++"));
+    assert_eq!(a[3].get_path(&["variable", "operator"]).unwrap().as_str(), Some("+="));
+    assert_eq!(a[4].get_path(&["variable", "cast"]).unwrap().as_str(), Some("int"));
+}
+
+#[test]
+fn text_and_lines() {
+    let v = compile("hello {{$a}}\nworld\n{{/if}}").unwrap();
+    assert_eq!(get(&v, &["1"]).entries().len(), 3); // text, tag, "\n"
+    assert_eq!(get(&v, &["1", "0", "text"]).as_str(), Some("hello "));
+    assert_eq!(get(&v, &["1", "1", "column", "start"]), &Value::Int(7));
+    assert_eq!(get(&v, &["2", "0", "text"]).as_str(), Some("world\n"));
+    assert_eq!(get(&v, &["3", "0", "marker", "is_close"]), &Value::Bool(true));
+}
+
+#[test]
+fn errors() {
+    assert!(compile("{{$a = 'x}}").is_err());
+    assert!(compile("{{foo(1, 2}}").is_err());
+    assert!(compile("a {{ $x").unwrap_err().contains("line 1"));
+    assert!(compile("{{}}").is_err());
+}
+
+// ------------------------------------------------------------ from errors_test.rs
+
+fn tmp(name: &str, files: &[(&str, &str)]) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("raxon_tok_{}_{}", std::process::id(), name));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    for (f, c) in files { std::fs::write(d.join(f), c).unwrap(); }
+    d
+}
+
+fn compile_err(src: &str) -> String { compile(src).unwrap_err() }
+
+#[track_caller]
+fn has(got: String, want: &str) { assert!(got.contains(want), "expected '{want}' in error: {got}"); }
+
+const TOO_DEEP: &str = "expression nested deeper than 1024 levels";
+
+#[test]
+fn compile_file_missing() {
+    has(compile_file("/nonexistent/dir/none.rax").unwrap_err(), "/nonexistent/dir/none.rax");
+}
+
+#[test]
+fn compile_unterminated_tag() {
+    has(compile_err("a\n  {{ $x"), "unterminated tag at line 2, column 3");
+    // a string that runs past the `}}`: the error names the string
+    has(compile_err("{{ 'a }} b"), "unterminated string in the tag at line 1, column 1: the string at line 1, column 4 runs past the }}");
+}
+
+#[test]
+fn compile_empty_tag() {
+    has(compile_err("{{}}"), "empty tag (line 1, column 1)");
+    has(compile_err("x\n{{   }}"), "empty tag (line 2, column 1)");
+}
+
+#[test]
+fn compile_unterminated_string() {
+    has(compile_err("{{$a = 'x}}"), "unterminated");
+    has(compile_err("{{ \"abc}}"), "unterminated");
+}
+
+#[test]
+fn compile_empty_variable_name() {
+    has(compile_err("{{$}}"), "empty variable name");
+    has(compile_err("{{ $ + 1 }}"), "empty variable name");
+}
+
+#[test]
+fn compile_unclosed_paren_and_bracket() {
+    has(compile_err("{{foo(1, 2}}"), "unclosed '(' after foo");
+    has(compile_err("{{ 1 + bar( }}"), "unclosed '(' after bar");
+    has(compile_err("{{[1, 2}}"), "unclosed '['");
+    has(compile_err("{{$a = [1, [2]}}"), "unclosed '['");
+}
+
+#[test]
+fn compile_errors_carry_position() {
+    has(compile_err("ok\n\n   {{ $a = 'x }}"), "line 3, column 4");
+}
+
+#[test]
+fn nested_calls_and_arrays_are_capped_by_the_tokenizer() {
+    let calls = |n: usize| format!("{}1{}", "count(".repeat(n), ")".repeat(n));
+    let arrays = |n: usize| format!("{}1{}", "[".repeat(n), "]".repeat(n));
+    has(compile_err(&format!("{{{{{}}}}}", calls(1100))), TOO_DEEP);
+    has(compile_err(&format!("{{{{{}}}}}", arrays(1100))), TOO_DEEP);
+    has(compile_err(&format!("{{{{$a = {}}}}}", arrays(5000))), TOO_DEEP);
+    // and the counter is restored afterwards, so a following compile works
+    assert!(compile(&format!("{{{{{}}}}}", calls(100))).is_ok());
+    assert!(compile(&format!("{{{{{}}}}}", arrays(100))).is_ok());
+}
+
+// ------------------------------------------------------------ the command line
+
+struct Cli { code: Option<i32>, out: String, err: String }
+
+fn cli(args: &[&str]) -> Cli {
+    let o = Command::new(env!("CARGO_BIN_EXE_tokenize")).args(args).output().unwrap();
+    Cli { code: o.status.code(), out: String::from_utf8_lossy(&o.stdout).into(), err: String::from_utf8_lossy(&o.stderr).into() }
+}
+
+#[track_caller]
+fn fails(c: Cli, code: i32, want: &str) {
+    assert_eq!(c.code, Some(code), "stderr: {}", c.err);
+    assert!(c.err.contains(want), "expected '{want}' on stderr: {}", c.err);
+}
+
+#[test]
+fn cli_no_arguments_prints_usage() {
+    fails(cli(&[]), 2, "usage: tokenize <input.rax>");
+    fails(cli(&["--compact"]), 2, "usage:");
+}
+
+#[test]
+fn cli_tokenize_compiles_to_json_on_stdout_or_into_a_file() {
+    let d = tmp("cli_tokenize", &[("t.rax", "hi {{$a = 1}}\n{{foo(2)}}"), ("bad.rax", "{{ $x"), ("empty.rax", "{{ }}")]);
+    let p = |f: &str| d.join(f).to_string_lossy().to_string();
+    // stdout: the same json as the library
+    let pretty = cli(&[&p("t.rax")]);
+    assert_eq!(pretty.code, Some(0), "{}", pretty.err);
+    // the -tokenize option is gone: the program is `tokenize` itself
+    fails(cli(&["-tokenize", &p("t.rax")]), 1, "unknown option '-tokenize'");
+    assert_eq!(pretty.out.trim_end(), compile("hi {{$a = 1}}\n{{foo(2)}}").unwrap().to_json(true));
+    assert!(pretty.out.lines().count() > 20);
+    let compact = cli(&[&p("t.rax"), "--compact"]);
+    assert_eq!(compact.out.trim_end().lines().count(), 1);
+    assert_eq!(cli(&["--compact", &p("t.rax")]).out, compact.out);
+    // a file: nothing on stdout, the json in the file
+    let out = d.join("t.json");
+    let c = cli(&[&p("t.rax"), out.to_str().unwrap(), "--compact"]);
+    assert_eq!((c.code, c.out.as_str()), (Some(0), ""));
+    assert_eq!(std::fs::read_to_string(&out).unwrap() + "\n", compact.out);
+    let c = cli(&[&p("t.rax"), out.to_str().unwrap()]);
+    assert_eq!(c.out, "");
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), pretty.out.trim_end());
+    // errors
+    fails(cli(&[]), 2, "usage: tokenize");
+    fails(cli(&["--compact"]), 2, "usage:");
+    fails(cli(&[&p("nope.rax")]), 1, "nope.rax");
+    fails(cli(&[&p("bad.rax")]), 1, "unterminated tag at line 1, column 1");
+    fails(cli(&[&p("empty.rax")]), 1, "empty tag");
+    fails(cli(&[&p("t.rax"), d.to_str().unwrap()]), 1, "error: ");
+}
+
+#[test]
+fn cli_input_and_output_options() {
+    let d = tmp("cli_io", &[("a.rax", "a {{$x}}"), ("b.rax", "b {{1 + 2}}")]);
+    let p = |f: &str| d.join(f).to_string_lossy().to_string();
+    let (j1, j2) = (p("a.json"), p("b.json"));
+    let c = cli(&[&format!("-input[]={}", p("a.rax")), &format!("-input[]={}", p("b.rax")), &format!("-output[]={j1}"), &format!("-output[]={j2}"), "--compact"]);
+    assert_eq!(c.code, Some(0), "{}", c.err);
+    assert_eq!(std::fs::read_to_string(&j1).unwrap() + "\n", cli(&[&p("a.rax"), "--compact"]).out);
+    assert_eq!(std::fs::read_to_string(&j2).unwrap() + "\n", cli(&[&p("b.rax"), "--compact"]).out);
+    fails(cli(&[&p("a.rax"), &p("a.rax")]), 1, "is also the input file");
+    fails(cli(&[&format!("-input[]={}", p("a.rax")), &format!("-input[]={}", p("b.rax")), &format!("-output={j1}")]), 1, "2 input file(s) but 1 output file(s)");
+    fails(cli(&[&p("a.rax"), "--compakt"]), 1, "unknown option '--compakt'");
+    fails(cli(&["-compile", &p("a.rax")]), 1, "unknown option '-compile'");
+}
+
+// ------------------------------------------------------------ fixes (not in the original raxon_rax)
+
+/// The first node of line 1.
+fn first(src: &str) -> Value { compile(src).unwrap().get_path(&["1", "0"]).unwrap().clone() }
+fn ty_at(v: &Value, path: &[&str]) -> String { v.get_path(path).and_then(|x| x.as_str()).unwrap_or("").to_string() }
+
+#[test]
+fn a_number_too_large_is_an_error_not_null() {
+    has(compile_err("{{1e400}}"), "number too large: '1e400'");
+    has(compile_err("{{$a = -1e400}}"), "number too large: '-1e400'");
+    has(compile_err(&format!("{{{{{}}}}}", "9".repeat(400))), "number too large");
+    // the largest floats still work, and an int too big for 64 bits is still a float
+    assert_eq!(first("{{1e308}}").get_path(&["expression", "array", "0", "value"]), Some(&Value::Float(1e308)));
+    assert_eq!(first("{{99999999999999999999}}").get_path(&["expression", "array", "0", "value"]), Some(&Value::Float(1e20)));
+}
+
+#[test]
+fn a_byte_order_mark_is_not_text() {
+    let v = compile("\u{feff}hi {{$a}}").unwrap();
+    assert_eq!(v.get_path(&["1", "0", "text"]).unwrap().as_str(), Some("hi "));
+    assert_eq!(v.get_path(&["1", "0", "column", "start"]), Some(&Value::Int(1)));
+    assert_eq!(v.get_path(&["1", "1", "column", "start"]), Some(&Value::Int(4)));
+    // only at the very start: elsewhere it is text like any other character
+    assert_eq!(compile("a\u{feff}").unwrap().get_path(&["1", "0", "text"]).unwrap().as_str(), Some("a\u{feff}"));
+}
+
+#[test]
+fn a_dash_before_a_digit_is_a_subtraction_not_a_marker() {
+    let v = first("{{total-1}}");
+    assert!(v.get_path(&["marker"]).is_none());
+    let toks = v.get_path(&["expression", "array"]).unwrap().entries();
+    assert_eq!(toks.len(), 3);
+    assert_eq!(ty_at(toks[1].1, &["value"]), "-");
+    assert!(first("{{a-}}").get_path(&["expression"]).is_some());
+    // a dash between words still makes one marker name
+    assert_eq!(ty_at(&first("{{my-block}}"), &["marker", "name"]), "my-block");
+    assert_eq!(first("{{/my-block}}").get_path(&["marker", "is_close"]), Some(&Value::Bool(true)));
+}
+
+#[test]
+fn an_empty_argument_is_an_error() {
+    has(compile_err("{{f(1,,2)}}"), "empty argument in f(...) (line 1, column 1)");
+    has(compile_err("{{f(,1)}}"), "empty argument in f(...)");
+    has(compile_err("{{f(,)}}"), "empty argument in f(...)");
+    has(compile_err("{{1 + g(1, ,2)}}"), "empty argument in g(...)");
+    // no arguments, and one trailing comma (as in PHP), are fine
+    assert_eq!(first("{{f()}}").get_path(&["method", "argument"]).unwrap().entries().len(), 0);
+    assert_eq!(first("{{f( )}}").get_path(&["method", "argument"]).unwrap().entries().len(), 0);
+    assert_eq!(first("{{f(1, 2,)}}").get_path(&["method", "argument"]).unwrap().entries().len(), 2);
+    // commas inside strings and brackets are not argument separators
+    assert_eq!(first("{{f(',,', [1,,2])}}").get_path(&["method", "argument"]).unwrap().entries().len(), 2);
+}
+
+#[test]
+fn an_assignment_without_a_value_is_an_error() {
+    has(compile_err("{{$a = }}"), "missing value after '=' (line 1, column 1)");
+    has(compile_err("{{$a .=}}"), "missing value after '.='");
+    has(compile_err("{{$r[] = }}"), "missing value after '[]='");
+    assert!(compile("{{$a++}}").is_ok());
+    assert!(first("{{$a == 1}}").get_path(&["expression"]).is_some());
+}
+
+#[test]
+fn a_cast_must_be_a_type_name() {
+    has(compile_err("{{(1)$a}}"), "invalid cast '(1)': a cast is a type name");
+    has(compile_err("{{!(1 + 2)$a = 3}}"), "invalid cast '(1 + 2)'");
+    assert_eq!(ty_at(&first("{{(int)$a}}"), &["variable", "cast"]), "int");
+    assert_eq!(ty_at(&first("{{(int) $a = 1}}"), &["variable", "cast"]), "int");
+    assert!(first("{{(1 + 2)}}").get_path(&["expression"]).is_some());
+}
+
+#[test]
+fn a_word_does_not_end_in_a_dot() {
+    let toks = first("{{a. 1}}").get_path(&["expression", "array"]).unwrap().clone();
+    assert_eq!(ty_at(&toks, &["0", "value"]), "a");
+    assert_eq!(ty_at(&toks, &["1", "value"]), ".");
+    assert_eq!(ty_at(&first("{{x a.b.c}}"), &["expression", "array", "1", "value"]), "a.b.c");
+    assert_eq!(ty_at(&first("{{html.target.create(1)}}"), &["method", "name"]), "html.target.create");
+}
+
+#[test]
+fn windows_line_endings_are_not_counted_as_text() {
+    let v = compile("ab\r\ncd").unwrap();
+    let n = v.get_path(&["1", "0"]).unwrap();
+    assert_eq!(n.get_path(&["text"]).unwrap().as_str(), Some("ab\r\n")); // the text is kept as written
+    assert_eq!(n.get_path(&["length", "start"]), Some(&Value::Int(2)));
+    assert_eq!(n.get_path(&["column", "1", "end"]), Some(&Value::Int(3)));
+    // the same numbers as with a plain \n
+    let unix = compile("ab\ncd").unwrap();
+    assert_eq!(unix.get_path(&["1", "0", "length"]), n.get_path(&["length"]));
+    assert_eq!(unix.get_path(&["1", "0", "column"]), n.get_path(&["column"]));
+}
+
+#[test]
+fn spaces_may_come_before_the_parenthesis_of_a_method() {
+    assert_eq!(ty_at(&first("{{foo (1)}}"), &["method", "name"]), "foo");
+    assert_eq!(ty_at(&first("{{foreach ($list as $x)}}"), &["method", "name"]), "foreach");
+    assert_eq!(ty_at(&first("{{1 + foo (2)}}"), &["expression", "array", "2", "type"]), "method");
+    // not after a keyword: `as`, `and`, `true`, ... stay words before a parenthesized expression
+    assert_eq!(ty_at(&first("{{$x as ($y)}}"), &["expression", "array", "1", "value"]), "as");
+    assert_eq!(ty_at(&first("{{true (1)}}"), &["expression", "array", "0", "type"]), "boolean");
+    // without a space they are still calls, as before
+    assert_eq!(ty_at(&first("{{1 + and(2)}}"), &["expression", "array", "2", "type"]), "method");
+}
+
+fn num(src: &str) -> Value { first(src).get_path(&["expression", "array", "0", "execute"]).unwrap().clone() }
+
+#[test]
+fn a_method_name_is_a_whole_name() {
+    // a digit or a dot cannot start a method name: these are expressions, as they are inside a longer expression
+    assert!(first("{{1(2)}}").get_path(&["expression"]).is_some());
+    assert!(first("{{.(1)}}").get_path(&["expression"]).is_some());
+    assert!(first("{{a.(1)}}").get_path(&["expression"]).is_some());
+    assert_eq!(ty_at(&first("{{_f(1)}}"), &["method", "name"]), "_f");
+    assert_eq!(ty_at(&first("{{\\Ns\\f(1)}}"), &["method", "name"]), "\\Ns\\f");
+}
+
+#[test]
+fn a_marker_name_does_not_end_in_a_dot_or_backslash() {
+    assert!(first("{{a.}}").get_path(&["marker"]).is_none());
+    assert!(first("{{a\\}}").get_path(&["marker"]).is_none());
+    assert!(first("{{a..b}}").get_path(&["marker"]).is_none());
+    assert_eq!(ty_at(&first("{{a.b}}"), &["marker", "name"]), "a.b");
+    assert_eq!(ty_at(&first("{{my-block.x}}"), &["marker", "name"]), "my-block.x");
+}
+
+#[test]
+fn hex_octal_and_binary_integers() {
+    assert_eq!(num("{{0x1F}}"), Value::Int(31));
+    assert_eq!(num("{{0XfF}}"), Value::Int(255));
+    assert_eq!(num("{{0o17}}"), Value::Int(15));
+    assert_eq!(num("{{0b101}}"), Value::Int(5));
+    assert_eq!(num("{{-0x10}}"), Value::Int(-16));
+    assert_eq!(num("{{0xFF_FF}}"), Value::Int(65535));
+    assert_eq!(num("{{0x7FFFFFFFFFFFFFFF}}"), Value::Int(i64::MAX));
+    assert_eq!(num("{{0xFFFFFFFFFFFFFFFF}}"), Value::Float(18446744073709551615.0)); // past int64: a float, as in PHP
+    for bad in ["{{0x}}", "{{0b12}}", "{{0x1G}}", "{{0o8}}"] { has(compile_err(bad), "bad number"); }
+}
+
+#[test]
+fn an_underscore_only_stands_between_digits() {
+    assert_eq!(num("{{1_000}}"), Value::Int(1000));
+    assert_eq!(num("{{1.000_5}}"), Value::Float(1.0005));
+    assert_eq!(num("{{1_0.5e1_0}}"), Value::Float(10.5e10));
+    for bad in ["{{1_}}", "{{1__0}}", "{{1_.5}}", "{{1._5}}"] { has(compile_err(bad), "bad number"); }
+}
+
+#[test]
+fn a_negative_number_may_start_with_a_dot() {
+    assert_eq!(num("{{-.5}}"), Value::Float(-0.5));
+    assert_eq!(num("{{.5}}"), Value::Float(0.5));
+    // after a value the `-` is still a subtraction
+    let toks = first("{{$a -.5}}").get_path(&["expression", "array"]).unwrap().clone();
+    assert_eq!(ty_at(&toks, &["1", "value"]), "-");
+}
+
+#[test]
+fn cli_writes_nothing_when_a_later_input_fails() {
+    let dir = std::env::temp_dir().join(format!("tokenize_partial_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (good, bad) = (dir.join("good.rax"), dir.join("bad.rax"));
+    std::fs::write(&good, "{{a}}").unwrap();
+    std::fs::write(&bad, "{{").unwrap();
+    let (out1, out2) = (dir.join("good.json"), dir.join("bad.json"));
+    let status = Command::new(env!("CARGO_BIN_EXE_tokenize"))
+        .arg(format!("-input[]={}", good.display())).arg(format!("-input[]={}", bad.display()))
+        .arg(format!("-output[]={}", out1.display())).arg(format!("-output[]={}", out2.display()))
+        .status().unwrap();
+    assert!(!status.success());
+    assert!(!out1.exists(), "the first output must not be written when the second input fails");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_leading_zero_makes_an_int_octal() {
+    assert_eq!(num("{{0755}}"), Value::Int(493));
+    assert_eq!(num("{{-010}}"), Value::Int(-8));
+    assert_eq!(num("{{0_17}}"), Value::Int(15));
+    assert_eq!(num("{{00}}"), Value::Int(0));
+    assert_eq!(num("{{0}}"), Value::Int(0));
+    assert_eq!(num("{{07777777777777777777777}}"), Value::Float(73786976294838206463.0)); // past int64: a float
+    // a float stays decimal, as in PHP
+    assert_eq!(num("{{0755.5}}"), Value::Float(755.5));
+    assert_eq!(num("{{09e1}}"), Value::Float(90.0));
+    assert_eq!(num("{{0.5}}"), Value::Float(0.5));
+    has(compile_err("{{089}}"), "bad number '089': a leading 0 makes it octal (digits 0 to 7); write 89");
+}
