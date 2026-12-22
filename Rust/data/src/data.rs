@@ -205,10 +205,7 @@ impl Data {
             let part = match key.strip_prefix('$') {
                 Some(var) => value_to_key(self.get(var)),
                 None if key.is_empty() && close.is_some() => {
-                    let parent = self.data.get_path(&path.iter().map(String::as_str).collect::<Vec<_>>());
-                    let index = Self::next_index(parent).to_string();
-                    if parent.is_some_and(|p| p.get_path(&[&index]).is_some()) { return None; }
-                    index
+                    self.next_index(&path.iter().map(String::as_str).collect::<Vec<_>>())?.to_string()
                 }
                 None => key.to_string(),
             };
@@ -307,20 +304,26 @@ impl Data {
 
     /// Next free index of the array/object at `attribute`: above every number among its keys, in whatever order they are.
     pub fn index(&self, attribute: &str) -> i64 {
-        Self::next_index(self.get(attribute))
+        self.next_index(&segs(attribute)).unwrap_or(i64::MAX)
     }
 
-    fn next_index(value: Option<&Value>) -> i64 {
-        let mut index = 0;
-        if let Some(v) = value {
-            for (nr, _) in v.entries() {
-                index = match nr.parse::<i64>() {
-                    Ok(n) => index.max(n.saturating_add(1)),
-                    Err(_) => index + 1,
-                };
+    /// `None` when the largest int is already a key.
+    fn next_index(&self, path: &[&str]) -> Option<i64> {
+        let mut keys: Vec<String> = self.data.get_path(path).map(|v| v.entries().into_iter().map(|(k, _)| k).collect()).unwrap_or_default();
+        if self.do_not_nest_key {
+            // the items of `a` are flat keys here: `a.0`, `a.1.x` (one item, however many keys it has)
+            let prefix = path.iter().map(|p| format!("{p}.")).collect::<String>();
+            if let (Value::Object(o), false) = (&self.data, path.is_empty()) {
+                let mut seen = std::collections::HashSet::new();
+                keys.extend(o.iter().filter_map(|(k, _)| k.strip_prefix(&prefix))
+                    .map(|rest| rest.split('.').next().unwrap_or(rest))
+                    .filter(|k| seen.insert(*k)).map(str::to_string));
             }
         }
-        index
+        keys.iter().try_fold(0i64, |index, key| match key.parse::<i64>() {
+            Ok(n) => n.checked_add(1).map(|next| index.max(next)),
+            Err(_) => index.checked_add(1),
+        })
     }
 
     pub fn count(&self, attribute: &str) -> usize {

@@ -453,3 +453,34 @@ fn an_unset_variable_as_key_is_the_empty_key() {
     d.set("a[$missing]", 2);
     assert_eq!(d.data().to_json(false), r#"{"a.b":1,"a.":2}"#);
 }
+
+#[test]
+fn an_append_with_flat_keys_never_overwrites() {
+    let mut d = Data::new();
+    d.do_not_nest_key(Some(true));
+    d.set("a[]", 1);
+    d.set("a[]", 2);
+    d.set("ab.7", 0); // another name that starts the same
+    d.set("a[][x]", 3);
+    d.set("a.2.y", 4); // the same item as a.2.x
+    d.set("a[]", 5);
+    d.set("a[b][]", 6);
+    d.set("a[b][]", 7);
+    assert_eq!(d.data().to_json(false), r#"{"a.0":1,"a.1":2,"ab.7":0,"a.2.x":3,"a.2.y":4,"a.3":5,"a.b.0":6,"a.b.1":7}"#);
+    assert_eq!(d.index("a.b"), 2);
+    assert_eq!(d.index("none"), 0);
+    // the highest index counts, not the last
+    d.set("c.5", 1);
+    d.set("c.2", 1);
+    d.set("c[]", 1);
+    assert!(matches!(d.data(), Value::Object(o) if o.last().unwrap().0 == "c.6"));
+    d.set("m[9223372036854775807]", 1);
+    assert_eq!(d.set("m[]", 2), None);
+    // nested data from before the switch counts too
+    let mut d = Data::new();
+    d.set("a[]", 1);
+    d.do_not_nest_key(Some(true));
+    d.set("a[]", 2);
+    d.set("a[]", 3);
+    assert_eq!(d.data().to_json(false), r#"{"a":{"0":1},"a.1":2,"a.2":3}"#);
+}
