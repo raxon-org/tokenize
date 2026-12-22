@@ -186,29 +186,49 @@ impl Data {
         matches!(self.get(attribute), Some(v) if !v.is_null())
     }
 
+    /// The keys of an attribute with brackets: `a[b][$c]` is `a`, `b` and the value of `c`, and each `[]` is the
+    /// next free index of what stands before it, so `a[b][]` and `a[][x]` work too. A `$c` that is not set (or null, or
+    /// empty) is the key `""`, as in PHP; leaving it out would replace all of `a[b]`. `None` when there is no free index
+    /// left (the highest key is the largest int; PHP refuses to append there as well).
+    fn bracket_path(&self, attribute: &str) -> Option<Vec<String>> {
+        let dotted = |text: &str| segs(text).into_iter().map(str::to_string).collect::<Vec<_>>();
+        let Some((base, mut rest)) = attribute.split_once('[') else { return Some(dotted(attribute)) };
+        let mut path = dotted(base);
+        loop {
+            // the key ends at the `]` that closes it; without one it is the rest of the text
+            let mut depth = 1;
+            let close = rest.char_indices().find(|(_, c)| {
+                match c { '[' => depth += 1, ']' => depth -= 1, _ => {} }
+                depth == 0
+            }).map(|(i, _)| i);
+            let (key, after) = match close { Some(i) => (&rest[..i], &rest[i + 1..]), None => (rest, "") };
+            let part = match key.strip_prefix('$') {
+                Some(var) => value_to_key(self.get(var)),
+                None if key.is_empty() && close.is_some() => {
+                    let parent = self.data.get_path(&path.iter().map(String::as_str).collect::<Vec<_>>());
+                    let index = Self::next_index(parent).to_string();
+                    if parent.is_some_and(|p| p.get_path(&[&index]).is_some()) { return None; }
+                    index
+                }
+                None => key.to_string(),
+            };
+            let keys = dotted(&part);
+            if keys.is_empty() { path.push(part); } else { path.extend(keys); }
+            // text between two brackets is part of the path: `a[b].c[d]`
+            let Some((between, next)) = after.split_once('[') else { path.extend(dotted(after)); return Some(path) };
+            path.extend(dotted(between));
+            rest = next;
+        }
+    }
+
     /// Set a value. Supports `a.b.c`, `a[]` (append), and `a[b][$c]` where
-    /// `$c` is resolved from the data itself. Returns the stored value.
+    /// `$c` is resolved from the data itself, in any combination (`a[b][]`, `a[][x]`). Returns the stored value,
+    /// or `None` when nothing could be stored.
     pub fn set(&mut self, attribute: &str, value: impl Into<Value>) -> Option<Value> {
         let value = value.into();
-        let mut attribute = attribute.to_string();
-        if let Some(pos) = attribute.find("[]") {
-            let before = attribute[..pos].to_string();
-            attribute = format!("{}.{}", before, self.index(&before));
-        }
-        if let Some((base, rest)) = attribute.clone().split_once('[') {
-            let rest = rest.strip_suffix(']').unwrap_or(rest);
-            let mut path = base.to_string();
-            for key in rest.split("][") {
-                let part = match key.strip_prefix('$') {
-                    Some(var) => value_to_key(self.get(var)),
-                    None => key.to_string(),
-                };
-                path.push('.');
-                path.push_str(&part);
-            }
-            attribute = path;
-        }
+        let keys = self.bracket_path(attribute)?;
         if self.do_not_nest_key {
+            let attribute = if attribute.contains('[') { keys.join(".") } else { attribute.to_string() };
             if let Value::Object(o) = &mut self.data {
                 let o = Arc::make_mut(o);
                 match o.iter_mut().find(|(k, _)| *k == attribute) {
@@ -218,14 +238,14 @@ impl Data {
             }
             return Some(value);
         }
-        let path = segs(&attribute);
+        let path: Vec<&str> = keys.iter().map(String::as_str).collect();
         // an object key is re-inserted at the end, like PHP; an array element is replaced in place: PHP's unset()
         // keeps the other elements where they are, while removing it here would shift them and lose one
         if let Some((_, parent)) = path.split_last() {
             if matches!(self.data.get_path(parent), Some(Value::Object(_))) { self.data.delete_path(&path); }
         }
         self.data.set_path(&path, value);
-        self.get(&attribute).cloned()
+        self.data.get_path(&path).cloned()
     }
 
     pub fn delete(&mut self, attribute: &str) -> bool {
@@ -285,13 +305,17 @@ impl Data {
         }
     }
 
-    /// Next free index of the array/object at `attribute`.
+    /// Next free index of the array/object at `attribute`: above every number among its keys, in whatever order they are.
     pub fn index(&self, attribute: &str) -> i64 {
+        Self::next_index(self.get(attribute))
+    }
+
+    fn next_index(value: Option<&Value>) -> i64 {
         let mut index = 0;
-        if let Some(v) = self.get(attribute) {
+        if let Some(v) = value {
             for (nr, _) in v.entries() {
                 index = match nr.parse::<i64>() {
-                    Ok(n) => n + 1,
+                    Ok(n) => index.max(n.saturating_add(1)),
                     Err(_) => index + 1,
                 };
             }

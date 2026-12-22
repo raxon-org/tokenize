@@ -378,3 +378,78 @@ fn remove_null_and_patch_nested_key_on_deep_and_shared_data() {
     for _ in 0..64 { let Value::Array(a) = v else { panic!() }; assert_eq!(a.len(), 2); v = &a[1]; }
     assert_eq!(v, &Value::array(vec![1.into()]));
 }
+
+#[test]
+fn append_below_an_element() {
+    let mut d = Data::new();
+    d.set("two", 2);
+    assert_eq!(d.set("a[b][]", 1), Some(Value::Int(1)));
+    d.set("a[b][]", 2);
+    d.set("a[$two][]", 3);
+    d.set("a[$two][]", 4);
+    d.set("a.b[]", 5);
+    assert_eq!(d.data().to_json(false), r#"{"two":2,"a":{"b":{"0":1,"1":2,"2":5},"2":{"0":3,"1":4}}}"#);
+}
+
+#[test]
+fn a_key_after_an_append_is_kept() {
+    let mut d = Data::new();
+    d.set("a[][x]", 1);
+    d.set("a[][x]", 2);
+    d.set("a[][]", 3);
+    d.set("a[].y", 4);
+    assert_eq!(d.data().to_json(false), r#"{"a":{"0":{"x":1},"1":{"x":2},"2":{"0":3},"3":{"y":4}}}"#);
+    d.set("b[c].d[e]", 5);
+    assert_eq!(d.get("b.c.d.e"), Some(&Value::Int(5)));
+}
+
+#[test]
+fn an_append_never_overwrites() {
+    // setting a key again moves it to the end, so the last key is not the highest
+    let mut d = Data::new();
+    d.set("a[4]", "four");
+    d.set("a[5]", "five");
+    d.set("a[4]", "FOUR");
+    d.set("a[]", "new");
+    assert_eq!(d.index("a"), 7);
+    assert_eq!(d.data().to_json(false), r#"{"a":{"5":"five","4":"FOUR","6":"new"}}"#);
+    // no index is left above the largest int: nothing is stored
+    let mut d = Data::new();
+    d.set("a[9223372036854775807]", 1);
+    assert_eq!(d.set("a[]", 2), None);
+    assert_eq!(d.data().to_json(false), r#"{"a":{"9223372036854775807":1}}"#);
+    // on an array the items stay an array
+    let mut d = Data::from_value(Value::object_from(vec![("l".into(), Value::array(vec![1.into(), 2.into()]))]));
+    d.set("l[]", 3);
+    assert_eq!(d.get("l").unwrap().to_json(false), "[1,2,3]");
+}
+
+#[test]
+fn an_unset_variable_as_key_is_the_empty_key() {
+    let mut d = Data::new();
+    d.set("a[x]", 1);
+    assert_eq!(d.set("a[$missing]", 2), Some(Value::Int(2)));
+    assert_eq!(d.data().to_json(false), r#"{"a":{"x":1,"":2}}"#);
+    // the same key again, also through a null or an empty variable: replaced, not added
+    d.set("n", Value::Null);
+    d.set("e", "");
+    d.set("a[$n]", 3);
+    d.set("a[$e]", 4);
+    assert_eq!(d.get("a").unwrap().to_json(false), r#"{"x":1,"":4}"#);
+    // below it, and appending below it
+    let mut d = Data::new();
+    d.set("a[$missing][y]", 1);
+    d.set("b[$missing][]", 1);
+    d.set("b[$missing][]", 2);
+    assert_eq!(d.data().to_json(false), r#"{"a":{"":{"y":1}},"b":{"":{"0":1,"1":2}}}"#);
+    // the items of an array stay
+    let mut d = Data::from_value(Value::object_from(vec![("l".into(), Value::array(vec![1.into(), 2.into()]))]));
+    d.set("l[$missing]", 3);
+    assert_eq!(d.get("l").unwrap().to_json(false), r#"{"0":1,"1":2,"":3}"#);
+    // a flat key is left as it was written
+    let mut d = Data::new();
+    d.do_not_nest_key(Some(true));
+    d.set("a.b", 1);
+    d.set("a[$missing]", 2);
+    assert_eq!(d.data().to_json(false), r#"{"a.b":1,"a.":2}"#);
+}
