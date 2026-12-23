@@ -1,0 +1,4 @@
+{{$data[] = 2}}
+{{$two = 2}}
+{{$data[$two] = 3}}
+{{debug($data)}}

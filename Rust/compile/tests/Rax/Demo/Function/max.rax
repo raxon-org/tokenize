@@ -1,8 +1,6 @@
-{{code}}
-function($a, $b): int|float {
+function(int|float $a, int|float $b): int|float {
     if ($a > $b) {
         return $a;
     }
     return $b;
 }
-{{/code}}

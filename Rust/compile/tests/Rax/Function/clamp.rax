@@ -1,5 +1,4 @@
-{{code}}
-function($value, $min, $max): int|float {
+function(int|float $value, int|float $min, int|float $max): int|float {
     if ($value < $min) {
         return $min;
     }
@@ -8,4 +7,3 @@ function($value, $min, $max): int|float {
     }
     return $value;
 }
-{{/code}}

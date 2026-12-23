@@ -1,0 +1,20 @@
+{{code}}
+foreach (['Monday', 'friday', 'SUNDAY', 3, 6, 'someday'] as $day) {
+    $type = day.type($day);
+    echo $day, ': ', $type, ', ';
+    switch ($type) {
+        case 'workday':
+            echo 'go to work';
+            break;
+        case 'almost weekend':
+            echo 'finish early';
+            break;
+        case 'weekend':
+            echo 'sleep in';
+            break;
+        default:
+            echo 'check the calendar';
+    }
+    echo "\n";
+}
+{{/code}}

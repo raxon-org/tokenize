@@ -10,12 +10,14 @@ each tag, and builds the result: an object keyed by line number. The inside of e
 |---|---|---|
 | `compile_file(path: &str) -> Result<Value, String>` | 6 | Reads the file (UTF-8) and tokenizes it on a thread with the default stack. A read error becomes `"<path>: <system error>"`. |
 | `struct Options` | 12 | The limits: `stack_size` in bytes (`-limit.memory=`) and `nesting` (`-limit.nesting=`). `Options::default()` gives the defaults. |
-| `compile_file_with(path: &str, options: &Options) -> Result<Value, String>` | 29 | `compile_file` with other limits. |
-| `compile(source: &str) -> Result<Value, String>` | 38 | Tokenizes `source` on a big-stack thread (see [stack.rs](stack.rs.md)) and returns the result. |
-| `compile_inner(source)` | 48 | *(crate-internal)* The actual work, on the current thread. |
-| `compile_here(source)` | 44 | Tokenizes `source` on the current thread, for a program such as [`compile`](../compile/README.md) that has a thread with a stack guard of its own. |
-| `runaway_quote_in(tag)` | 395 | `runaway_quote` for a whole tag, for errors that are found after tokenizing. |
-| `runaway_quote(inner, info)` | 353 | *(crate-internal)* Detects `'C:\'}}`-style mistakes, to explain an error better. Only when the tag would be right with the backslash written twice, so a string such as `"\"}}"` doesn't cause the hint. |
+| `compile_file_with(path: &str, options: &Options) -> Result<Value, String>` | 29 | `compile_file` with other limits. A file in a folder `Function` is read as [code](#function-files). |
+| `compile(source: &str) -> Result<Value, String>` | 53 | Tokenizes `source` on a big-stack thread (see [stack.rs](stack.rs.md)) and returns the result. |
+| `compile_inner(source)` | 74 | *(crate-internal)* The actual work, on the current thread. |
+| `compile_here(source)` | 59 | Tokenizes `source` on the current thread, for a program such as [`compile`](../compile/README.md) that has a thread with a stack guard of its own. |
+| `compile_function_here(source)` | 64 | `compile_here` for a [function file](#function-files). |
+| `is_function_file(path)` | 43 | Whether the file is in a folder named `Function`. |
+| `runaway_quote_in(tag)` | 426 | `runaway_quote` for a whole tag, for errors that are found after tokenizing. |
+| `runaway_quote(inner, info)` | 384 | *(crate-internal)* Detects `'C:\'}}`-style mistakes, to explain an error better. Only when the tag would be right with the backslash written twice, so a string such as `"\"}}"` doesn't cause the hint. |
 
 ## How the source is read
 
@@ -55,9 +57,22 @@ marker node. A literal block can't contain `{{/literal}}` itself.
 
 After a `{{code}}` marker come statements instead of text, up to the `{{/code}}`. [code.rs](code.rs.md) makes a node of each one.
 
+### Function files
+
+A file in a folder named `Function` holds a function. It is code from start to end, without `{{code}}` and `{{/code}}`:
+
+```
+function($a): string {
+    return upper($a);
+}
+```
+
+Only the name of the folder counts, so a template in such a folder is read as code too. In any other folder the file above is text. `compile`
+also reads the files in its `-functions=` folders this way; `tokenize` can't know those.
+
 ## How a tag's kind is chosen
 
-The text between `{{` and `}}` is trimmed. Then `parse_tag` (line 489) tries these in order. The **first** that
+The text between `{{` and `}}` is trimmed. Then `parse_tag` (line 534) tries these in order. The **first** that
 fits wins:
 
 ### 1. Marker: `{{name}}` or `{{/name}}`
@@ -142,14 +157,14 @@ Errors from inside a tag get ` (line L, column C)` added, which is where the tag
 
 | Function | Line | What it does |
 |---|---|---|
-| `tag_node(info, last, is_code, kind)` | 152 | The node of a tag or statement: its position and its kind. |
-| `find_close_tag(c, j, name)` | 187 | Where the next `{{/name}}` starts. |
-| `is_close_tag(c, j, name)` | 193 | Whether `{{/name}}` is at `j`. |
-| `comment_end(c, j)` | 229 | Whether a comment starts at `j`, and where it ends. |
-| `line_comment_end(c, j)` | 242 | Where a `//` or `#` comment ends. |
-| `without_comments(inner)` | 249 | The inside of a tag with a space for each comment. |
-| `push(out, line, node)` | 277 | Adds a node to the array of its line. |
-| `flush_text(...)` | 284 | Turns the collected text into a single- or multi-line text node. |
-| `unterminated_tag(...)` | 411 | Builds the "unterminated tag / string" message. |
-| `find_tag_end(c, j)` | 475 | Index of the `}}` that closes a tag, skipping quoted strings and comments. |
-| `parse_tag(inner, info)` | 503 | Picks marker / method / variable / expression and builds that node. |
+| `tag_node(info, last, is_code, kind)` | 183 | The node of a tag or statement: its position and its kind. |
+| `find_close_tag(c, j, name)` | 218 | Where the next `{{/name}}` starts. |
+| `is_close_tag(c, j, name)` | 224 | Whether `{{/name}}` is at `j`. |
+| `comment_end(c, j)` | 260 | Whether a comment starts at `j`, and where it ends. |
+| `line_comment_end(c, j)` | 273 | Where a `//` or `#` comment ends. |
+| `without_comments(inner)` | 280 | The inside of a tag with a space for each comment. |
+| `push(out, line, node)` | 308 | Adds a node to the array of its line. |
+| `flush_text(...)` | 315 | Turns the collected text into a single- or multi-line text node. |
+| `unterminated_tag(...)` | 442 | Builds the "unterminated tag / string" message. |
+| `find_tag_end(c, j)` | 506 | Index of the `}}` that closes a tag, skipping quoted strings and comments. |
+| `parse_tag(inner, info)` | 534 | Picks marker / method / variable / expression and builds that node. |

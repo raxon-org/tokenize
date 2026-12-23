@@ -13,6 +13,11 @@ pub(crate) fn compile_here(source: &str) -> Result<Value, String> {
     value(&raxon_tokenize::parser::compile_here(source)?)
 }
 
+/// `compile_here` for a function file, which is code without tags.
+pub(crate) fn compile_function_here(source: &str) -> Result<Value, String> {
+    value(&raxon_tokenize::parser::compile_function_here(source)?)
+}
+
 fn value(token: &Token) -> Result<Value, String> {
     stack_check()?;
     Ok(match token {

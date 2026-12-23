@@ -1,0 +1,27 @@
+// day.type($day): what kind of day it is, for a name such as 'monday' or a number from 1 (monday) to 7
+function(int|string $day): string {
+    switch (lower('' . $day)) {
+        case 'saturday':
+        case 'sunday':
+        case '6':
+        case '7':
+            return 'weekend';
+        case 'friday':
+        case '5':
+            $type = 'almost weekend';
+            break;
+        case 'monday':
+        case 'tuesday':
+        case 'wednesday':
+        case 'thursday':
+        case '1':
+        case '2':
+        case '3':
+        case '4':
+            $type = 'workday';
+            break;
+        default:
+            $type = 'unknown day';
+    }
+    return $type;
+}

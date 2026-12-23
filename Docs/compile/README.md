@@ -75,16 +75,17 @@ New:
 - Items in [brackets](template.md#items-in-brackets): `$a[$k]`, `$a[$k]['x'] = 1` and `$a['x'][] = 1`. The original only had `$a.x`
   and `$a[] = 1`.
 - [Modifiers](template.md#modifiers): `$a|>name:1`.
-- [Code blocks](template.md#code-blocks): `{{code}} … {{/code}}` with statements as in PHP, `echo` and `print`.
+- [Code blocks](template.md#code-blocks): `{{code}} … {{/code}}` with statements as in PHP, such as `echo`, `print` and `switch`.
 - The operators `&` `|` `^` `<<` `>>` `~`, with `&=` `|=` `^=` `<<=` `>>=`, and `<>`.
 - What the newer tokenizer can do, such as comments in tags: see
   [its list](../tokenize/README.md#bug-fixes-compared-to-the-original).
-- [Argument types](functions.md#argument-types): `{{function(string $a, ?int $b = null): string}}`.
+- [Argument types](functions.md#argument-types): `function(string $a, ?int $b = null): string { … }`.
 
 Changed:
 
 - `$a ??= f()` doesn't call `f` when `$a` has a value, as in PHP.
-- Every function file needs a [return type](functions.md#return-types): `{{function($a)}}` becomes `{{function($a): string}}`.
+- A [function file](functions.md#writing-your-own) is code without tags: `{{function($a)}} … {{/function}}` becomes `function($a): string { … }`. The
+  [return type](functions.md#return-types) is required.
 - `trim` is an [external function](functions.md#external-functions) instead of a built-in one.
 - `1e400` is an error instead of infinity, and an unclosed `(` is found before anything runs.
 - The words `-compile`, `run` and `-tokenize` are gone from the command line.
@@ -98,6 +99,7 @@ Changed:
 
 - `+` joins when one side is a text: `'5' + 1` is `51`, where PHP gives 6. Text that is no number is an error in other
   arithmetic.
+- `continue` in a [`switch`](template.md#switch) goes on with the loop around it. In PHP it ends the `switch`, as `break` does.
 - Booleans print as `true` and `false`. PHP prints `1` and nothing.
 - `(int) 'abc'` is an error. PHP gives 0.
 - A dot in a key separates two keys, see [`data`](../tokenize/data.md#a-dot-always-separates-keys).

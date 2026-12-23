@@ -1,4 +1,3 @@
-{{code}}
 // debug($a, $b, ...): every value as readable JSON, one below the other
 function(mixed $value): string {
     $out = [];
@@ -11,4 +10,3 @@ function(mixed $value): string {
     }
     return $text;
 }
-{{/code}}

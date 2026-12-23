@@ -1,14 +1,13 @@
-{{code}}
 // as PHP: only space, tab, line feed, carriage return, NUL and vertical tab
 function(mixed $text): string {
     $text = '' . $text;
-    $space = [' ' => true, "\t" => true, "\n" => true, "\r" => true, "\0" => true, "\x0B" => true];
+    $trim = [' ' => true, "\t" => true, "\n" => true, "\r" => true, "\0" => true, "\x0B" => true];
     $start = 0;
     $end = length($text);
-    while ($start < $end && ($space[$text[$start]] ?? false)) {
+    while ($start < $end && ($trim[$text[$start]] ?? false)) {
         $start++;
     }
-    while ($end > $start && ($space[$text[$end - 1]] ?? false)) {
+    while ($end > $start && ($trim[$text[$end - 1]] ?? false)) {
         $end--;
     }
     if ($start == 0 && $end == length($text)) {
@@ -20,4 +19,3 @@ function(mixed $text): string {
     }
     return $out;
 }
-{{/code}}

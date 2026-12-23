@@ -1,0 +1,2 @@
+{{$string = 'test1'}}
+{{$string|>string.to.upper|>string.to.lower|>string.concat:'23'}}

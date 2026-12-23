@@ -1,11 +1,12 @@
 //! Runs compiled `.rax` JSON (or `.rax` source). User functions live in their own `.rax` files:
-//! calling `name(...)` loads `<dir>/name.rax`, which holds one `{{function($a, $b = 1)}} ... {{/function}}` block.
+//! calling `name(...)` loads `<dir>/name.rax`, which holds one `function($a, $b = 1): mixed { ... }`, as code without tags.
 use crate::json;
-use crate::source::{compile_here as compile, rename_limits};
+use crate::source::{compile_function_here, compile_here as compile, rename_limits};
 use raxon_data::{Data, Value};
 use raxon_tokenize::expr::{
     expr_limit, guard_stack, set_expr_limit, stack_check, too_deep, MAX_EXPR_DEPTH,
 };
+use raxon_tokenize::parser::is_function_file;
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -95,7 +96,7 @@ fn parse_expr_at(toks: &[Value], depth: usize) -> Result<Expr, String> {
             && sval(&toks[0]) == "function"
             && ty(&toks[1]) == "method"
         {
-            return Err("a function has no name in its tag: write {{function($a, $b): string}} in its own file, name.rax, and the file name is the function's name".into());
+            return Err("a function has no name in its tag: write function($a, $b): string { ... } in its own file, name.rax, and the file name is the function's name".into());
         }
         return Err(format!(
             "unexpected '{}' in expression",
@@ -409,6 +410,12 @@ pub enum Node {
         branches: Vec<(Expr, Vec<Node>)>,
         els: Vec<Node>,
     },
+    /// `switch` in a code block: each `case` with its value, or `None` for `default`, in order.
+    Switch {
+        line: usize,
+        value: Expr,
+        cases: Vec<(Option<Expr>, Vec<Node>)>,
+    },
     While {
         line: usize,
         cond: Expr,
@@ -452,7 +459,7 @@ impl Type {
     /// Reads the tokens after `function(...)`.
     fn returned(toks: &[Value]) -> Result<Type, String> {
         if toks.is_empty() {
-            return Err(format!("a function needs a return type, as in {{{{function($a): string}}}} (use {TYPES} or void; ?int for int or null; int|float for either)"));
+            return Err(format!("a function needs a return type, as in function($a): string {{ ... }} (use {TYPES} or void; ?int for int or null; int|float for either)"));
         }
         if !is_sym(&toks[0], ":") {
             return Err(format!(
@@ -566,7 +573,7 @@ impl Type {
         }
         if blank {
             return Err(format!(
-                "{name}() must return {}, but it ended without {{{{return}}}}",
+                "{name}() must return {}, but it ended without return",
                 self.text
             ));
         }
@@ -614,6 +621,7 @@ fn node_line(n: &Node) -> Option<usize> {
         | Node::Run { line, .. }
         | Node::Return { line, .. }
         | Node::If { line, .. }
+        | Node::Switch { line, .. }
         | Node::While { line, .. }
         | Node::For { line, .. }
         | Node::Foreach { line, .. }
@@ -655,6 +663,11 @@ enum Kind {
     /// A call or another value on its own in a code block, which prints nothing.
     RunCall(String, Vec<Vec<Value>>),
     RunExpr(Vec<Value>),
+    /// `switch` with its parts. Only in a code block: in a tag these names are those of functions.
+    Switch(Vec<Vec<Value>>),
+    Case(Vec<Vec<Value>>),
+    Default,
+    EndSwitch,
 }
 
 /// What a statement of a code block is: as its tag, but only `echo` and `print` print.
@@ -663,8 +676,12 @@ fn code_kind(kind: Kind) -> Kind {
         Kind::Method(name, args) => match name.as_str() {
             "echo" | "print" => Kind::Echo(args),
             "if" | "elseif" | "while" | "for" | "foreach" => Kind::Method(name, args),
+            "switch" => Kind::Switch(args),
+            "case" => Kind::Case(args),
             _ => Kind::RunCall(name, args),
         },
+        Kind::Marker(name, false) if name == "default" => Kind::Default,
+        Kind::Marker(name, true) if name == "switch" => Kind::EndSwitch,
         // reading a variable does nothing
         Kind::Var { op: None, .. } => Kind::Comment,
         Kind::Expr(toks) if !is_return(&toks) => Kind::RunExpr(toks),
@@ -834,15 +851,19 @@ enum Term {
     Eof,
     Else,
     ElseIf(Expr),
+    /// The next part of a `switch`; `None` is `default`.
+    Case(Option<Expr>),
     End(String),
 }
 
-/// `loops` counts the loops around the tag being read, so `{{break}}` and `{{continue}}` outside one are an error.
+/// `loops` counts the loops around the tag being read, so `{{break}}` and `{{continue}}` outside one are an error, and
+/// `switches` those `switch` that only `break` can end.
 struct Builder {
     items: Vec<Item>,
     i: usize,
     blocks: Blocks,
     loops: usize,
+    switches: usize,
 }
 
 impl Builder {
@@ -875,6 +896,7 @@ impl Builder {
                 Kind::Marker(name, true) => return Ok((nodes, Term::End(name))),
                 Kind::Marker(name, false) => match name.as_str() {
                     "else" => return Ok((nodes, Term::Else)),
+                    "break" if self.switches > 0 => nodes.push(Node::Break),
                     "break" | "continue" if self.loops == 0 => {
                         return Err(at(format!(
                             "{{{{{name}}}}} can only be used inside while, for or foreach"
@@ -927,8 +949,10 @@ impl Builder {
                     let (body, t) = {
                         // a loop around the function file's tag does not surround its body
                         let outer = std::mem::take(&mut self.loops);
+                        let switches = std::mem::take(&mut self.switches);
                         let r = self.block();
                         self.loops = outer;
+                        self.switches = switches;
                         r?
                     };
                     expect_end(t, "function", line)?;
@@ -1101,6 +1125,16 @@ impl Builder {
                         });
                     }
                 }
+                Kind::Switch(args) => {
+                    let value = single(&args).map_err(at)?;
+                    nodes.push(self.parse_switch(line, value)?);
+                }
+                Kind::Case(args) => {
+                    let value = single(&args).map_err(|e| format!("{e} (line {line})"))?;
+                    return Ok((nodes, Term::Case(Some(value))));
+                }
+                Kind::Default => return Ok((nodes, Term::Case(None))),
+                Kind::EndSwitch => return Ok((nodes, Term::End("switch".into()))),
                 Kind::Echo(args) => {
                     for a in &args {
                         nodes.push(Node::Expr {
@@ -1135,6 +1169,26 @@ impl Builder {
         let r = self.block();
         self.loops -= 1;
         r
+    }
+
+    /// The parts of a `switch` up to its end.
+    fn parse_switch(&mut self, line: usize, value: Expr) -> Result<Node, String> {
+        self.switches += 1;
+        let (before, mut t) = self.block()?;
+        if !before.is_empty() {
+            return Err(format!(
+                "a switch starts with 'case ...:' or 'default:' (line {line})"
+            ));
+        }
+        let mut cases = vec![];
+        while let Term::Case(case) = t {
+            let (body, next) = self.block()?;
+            cases.push((case, body));
+            t = next;
+        }
+        self.switches -= 1;
+        expect_end(t, "switch", line)?;
+        Ok(Node::Switch { line, value, cases })
     }
 
     /// Reads the branches in a loop, not by recursion, so any number of `{{elseif}}` works.
@@ -1278,6 +1332,7 @@ fn is_silent(k: &Kind, blocks: &Blocks) -> bool {
         Kind::Var { op, .. } => op.is_some(),
         Kind::Expr(toks) => is_return(toks),
         Kind::RunCall(..) | Kind::RunExpr(_) => true,
+        Kind::Switch(_) | Kind::Case(_) | Kind::Default | Kind::EndSwitch => true,
         Kind::Text(_) | Kind::Echo(_) => false,
     }
 }
@@ -1337,6 +1392,7 @@ pub fn build(root: &Value, declared: Option<&Blocks>) -> Result<Vec<Node>, Strin
         i: 0,
         blocks,
         loops: 0,
+        switches: 0,
     };
     let (nodes, t) = b.block()?;
     // the tag that ended it
@@ -1349,6 +1405,7 @@ pub fn build(root: &Value, declared: Option<&Blocks>) -> Result<Vec<Node>, Strin
         Term::End(n) => Err(format!("unexpected {{{{/{n}}}}} (line {line})")),
         Term::Else => Err(format!("unexpected {{{{else}}}} (line {line})")),
         Term::ElseIf(_) => Err(format!("unexpected {{{{elseif}}}} (line {line})")),
+        Term::Case(_) => Err(format!("'case' or 'default' without 'switch' (line {line})")),
     }
 }
 
@@ -2471,6 +2528,29 @@ impl Interpreter {
                 }
                 return self.exec_block(els);
             }
+            Node::Switch { value, cases, .. } => {
+                let value = self.eval(value)?;
+                // the first that is equal, and otherwise `default`, wherever that is
+                let mut found = None;
+                for (i, (case, _)) in cases.iter().enumerate() {
+                    if let Some(case) = case {
+                        if loose_eq(&value, &self.eval(case)?) {
+                            found = Some(i);
+                            break;
+                        }
+                    }
+                }
+                let found = found.or_else(|| cases.iter().position(|(case, _)| case.is_none()));
+                // from there on through all that follow, until a `break`
+                for (_, body) in found.map_or(&[][..], |i| &cases[i..]) {
+                    match self.exec_block(body)? {
+                        Flow::Next => {}
+                        Flow::Break => break,
+                        // `continue` is for the loop around it
+                        f => return Ok(f),
+                    }
+                }
+            }
             Node::Foreach {
                 expr,
                 key,
@@ -2785,7 +2865,7 @@ impl Interpreter {
                 continue;
             }
             let blocks = self.declared_blocks()?;
-            let nodes = load_nodes(&path, blocks.as_ref())
+            let nodes = load_function_nodes(&path, blocks.as_ref())
                 .map_err(|e| format!("{}: {e}", path.display()))?;
             let mut found: Option<Arc<FuncDef>> = None;
             for n in nodes {
@@ -2804,7 +2884,7 @@ impl Interpreter {
                 return Ok(f);
             }
             return Err(format!(
-                "{}: no {{{{function(...)}}}} block",
+                "{}: no function: write function($a): string {{ ... }}",
                 path.display()
             ));
         }
@@ -2999,10 +3079,18 @@ fn load_nodes(path: &Path, blocks: Option<&Blocks>) -> Result<Vec<Node>, String>
     let src = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let compiled = if path.extension().map_or(false, |e| e == "json") {
         json::parse(&src)?
+    } else if is_function_file(path) {
+        compile_function_here(&src)?
     } else {
         compile(&src)?
     };
     build(&compiled, blocks)
+}
+
+/// The nodes of a function file, whatever the name of its folder is.
+fn load_function_nodes(path: &Path, blocks: Option<&Blocks>) -> Result<Vec<Node>, String> {
+    let src = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    build(&compile_function_here(&src)?, blocks)
 }
 
 /// Appends `(in name())` to an error. Only the innermost `MAX_FRAMES` frames are listed, so a recursion

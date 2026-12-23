@@ -1,6 +1,4 @@
-{{code}}
-function($tag, $attribute = []): array {
+function(string $tag, array $attribute = []): array {
     $name = $attribute.name ?? '';
     return ['tag' => $tag, 'attribute' => $attribute, 'selector' => $tag + '[name="' + $name + '"]'];
 }
-{{/code}}

@@ -192,9 +192,9 @@ Total: 25
   type `void` what it prints itself.
 - Values print as they do in a tag, so `echo true;` gives `true`.
 - A statement ends with `;`. The last one before `{{/code}}` may go without.
-- There are `if`, `elseif` or `else if`, `else`, `foreach`, `for`, `while`, `break`, `continue` and `return`.
-  `switch`, `do` and `if (…):` … `endif;` don't exist.
-- `if`, `elseif`, `else`, `foreach`, `for` and `while` always need `{` and `}`, also around one statement. In PHP they may be left out;
+- There are `if`, `elseif` or `else if`, `else`, `foreach`, `for`, `while`, [`switch`](#switch), `break`, `continue` and `return`.
+  `do` and `if (…):` … `endif;` don't exist.
+- `if`, `elseif`, `else`, `foreach`, `for`, `while` and `switch` always need `{` and `}`, also around one statement. In PHP they may be left out;
   here that is an error.
 - Assignments, expressions, functions and modifiers are the same as in a tag, and so are the variables: what a block sets can be used
   after it.
@@ -207,7 +207,36 @@ Total: 25
 {{code}}upper('a'); print upper('b');{{/code}}                         → B
 ```
 
-A [function file](functions.md#as-a-code-block) can be written this way too.
+A [function file](functions.md#writing-your-own) is always written this way, without `{{code}}` and `{{/code}}`.
+
+### switch
+
+```
+{{code}}
+switch ($size) {
+    case 'S':
+    case 'M':
+        echo 'small';
+        break;
+    case 'L':
+        echo 'large';
+        break;
+    default:
+        echo 'unknown';
+}
+{{/code}}
+```
+
+- As in PHP, it runs from the first `case` that is equal (as with `==`) up to a `break`. Without a `break` it goes on into the next `case`.
+- `default` is used when no `case` is equal. It may be in any place, once.
+- The value of a `case` can be any expression. A modifier with arguments must be in parentheses there: `case ($a|>name:1):`.
+- `continue` goes on with the next round of the loop around the `switch`. In PHP it only ends the `switch`, with a warning.
+- There is no `switch` tag: it only works in a code block.
+
+```rax
+{{code}}switch (2) { case 1: echo 'a'; case 2: echo 'b'; case 3: echo 'c'; break; default: echo 'd'; }{{/code}}   → bc
+{{code}}switch (true) { case 5 < 3: echo 'less'; break; case 5 > 3: echo 'more'; break; }{{/code}}                → more
+```
 
 ## Text as it is
 

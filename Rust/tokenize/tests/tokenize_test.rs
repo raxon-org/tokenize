@@ -1583,6 +1583,52 @@ fn a_code_block_that_is_wrong_is_an_error() {
             "{{code}}foreach ($a as $b) echo 1;{{/code}}",
             "missing '{' after 'foreach(...)'",
         ),
+        (
+            "{{code}}case 1:{{/code}}",
+            "'case' without 'switch' (line 1, column 9)",
+        ),
+        ("{{code}}default:{{/code}}", "'default' without 'switch'"),
+        (
+            "{{code}}switch (1) { case 1: if (1) { case 2: } }{{/code}}",
+            "'case' without 'switch'",
+        ),
+        (
+            "{{code}}switch (1) { echo 1; }{{/code}}",
+            "a switch starts with 'case ...:' or 'default:' (line 1, column 22)",
+        ),
+        (
+            "{{code}}switch (1) { default: default: }{{/code}}",
+            "a switch has one 'default'",
+        ),
+        (
+            "{{code}}switch (1) { case: }{{/code}}",
+            "missing value after 'case'",
+        ),
+        (
+            "{{code}}switch (1) { case 1; }{{/code}}",
+            "missing ':' after 'case'",
+        ),
+        (
+            "{{code}}switch (1) { case 1 echo 'a:'; }{{/code}}",
+            "missing ':' after 'case'",
+        ),
+        (
+            "{{code}}switch (1) { default echo 1; }{{/code}}",
+            "missing ':' after 'default'",
+        ),
+        (
+            "{{code}}switch (1) { default 1: }{{/code}}",
+            "unexpected '1' after 'default'",
+        ),
+        (
+            "{{code}}switch (1) echo 1;{{/code}}",
+            "missing '{' after 'switch(...)'",
+        ),
+        ("{{code}}switch { }{{/code}}", "missing '(' after 'switch'"),
+        (
+            "{{code}}switch (1) { case 1:{{/code}}",
+            "the { of 'switch' has no }",
+        ),
         ("{{code}}foo;{{/code}}", "unknown statement 'foo'"),
         ("{{code}}/if;{{/code}}", "unknown statement '/if'"),
         ("{{code}}$a = ;{{/code}}", "missing value after '='"),
@@ -1626,4 +1672,63 @@ fn the_end_of_a_block_may_hold_a_comment() {
         "{{/literal /*".repeat(100_000)
     );
     compile(&many).unwrap();
+}
+
+#[test]
+fn a_switch_gives_nodes() {
+    let v = compile("{{code}}switch ($a) {\ncase 1 :\ndefault:\n}{{/code}}").unwrap();
+    let text = |path: &[&str]| get(&v, path).to_json(false);
+    assert_eq!(ty_at(&v, &["1", "1", "method", "name"]), "switch");
+    assert_eq!(ty_at(&v, &["2", "0", "tag"]), "case 1 :");
+    assert_eq!(ty_at(&v, &["2", "0", "method", "name"]), "case");
+    assert_eq!(
+        text(&["2", "0", "method", "argument", "0", "array", "0", "value"]),
+        "1"
+    );
+    assert_eq!(ty_at(&v, &["3", "0", "tag"]), "default:");
+    assert_eq!(ty_at(&v, &["3", "0", "marker", "name"]), "default");
+    assert_eq!(ty_at(&v, &["4", "0", "marker", "name"]), "switch");
+    assert_eq!(text(&["4", "0", "marker", "is_close"]), "true");
+}
+
+#[test]
+fn a_file_in_a_function_folder_is_code() {
+    let dir = std::env::temp_dir().join(format!("raxon_function_file_{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("Function")).unwrap();
+    let write = |name: &str, text: &str| {
+        let path = dir.join(name);
+        std::fs::write(&path, text).unwrap();
+        compile_file(path.to_str().unwrap())
+    };
+    let code = "// {{/code}}\nfunction($a): string {\n    return $a;\n}\n";
+    // the nodes are those of a code block, without its two tags; only the places differ
+    let nodes = write("Function/f.rax", code).unwrap();
+    let node = |line: &str| nodes.get_path(&[line]).unwrap().to_json(false);
+    assert!(
+        node("2").contains(r#""column":{"start":1,"end":23},"is_code":true"#),
+        "{}",
+        node("2")
+    );
+    assert!(node("3").contains(r#""tag":"return $a;""#), "{}", node("3"));
+    assert!(node("4").contains(r#""is_close":true"#), "{}", node("4"));
+    assert!(nodes.get_path(&["1"]).is_none());
+    // a byte order mark is skipped, and an empty file has no nodes
+    let bom = write("Function/f.rax", &format!("\u{feff}{code}")).unwrap();
+    assert_eq!(bom.to_json(false), nodes.to_json(false));
+    assert_eq!(write("Function/f.rax", " \n").unwrap().to_json(false), "{}");
+    // in another folder it is a template: text
+    let text = write("f.rax", "function(): int { return 1; }").unwrap();
+    assert!(text.to_json(false).contains(r#""text":"function(): int"#));
+    // tags are an error, also those of a code block
+    for tag in ["{{function(): int}}", "{{code}}", "/* a */ {{/code}}"] {
+        let e = write("Function/f.rax", &format!("\n{tag}")).unwrap_err();
+        assert!(e.contains("a function file is code, without tags"), "{e}");
+        assert!(e.contains("(line 2, column "), "{e}");
+    }
+    let e = write("Function/f.rax", "function(): int {\n return 'a; }").unwrap_err();
+    assert!(
+        e.contains("unterminated string in a code block (line 2, column 9)"),
+        "{e}"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
 }

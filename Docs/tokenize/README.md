@@ -107,6 +107,7 @@ Added, where the original gives an expression of loose symbols:
 - **Comments in a tag**, `{{$a = 1 /* x */}}`, also `//` and `#`: skipped. See [parser.rs](parser.rs.md#comments-in-a-tag).
 - **Code blocks**, `{{code}} … {{/code}}`: statements without `{{` and `}}`. In the original `{{code}}` was a marker like any other.
   See [code.rs](code.rs.md).
+- **Function files**: a file in a folder `Function` is code without tags. See [parser.rs](parser.rs.md#function-files).
 
 Of the sample files in `Input/Rax`, only four come out different: `Input.rax` and `Require.rax` use Windows line
 endings (fix 8), `Array.rax` assigns to an element, and `Modifier.rax` uses modifiers.

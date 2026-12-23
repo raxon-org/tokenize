@@ -119,7 +119,7 @@ fn a_modifier_calls_a_function_with_the_value_before_it() {
     std::fs::create_dir_all(&d).unwrap();
     for (name, body) in [(
         "my.glue",
-        "{{function($s, $t, $u = ''): mixed}}{{return $s . $t . $u}}{{/function}}",
+        "function($s, $t, $u = ''): mixed { return $s . $t . $u; }",
     )] {
         std::fs::write(d.join(format!("{name}.rax")), body).unwrap();
     }
@@ -188,6 +188,7 @@ fn external_functions() {
         "string.concat",
         "trim",
         "debug",
+        "day.type",
     ] {
         let mut i = Interpreter::new();
         i.base_dir = std::env::temp_dir(); // not the folder of this crate, which has them in `Function`
@@ -204,7 +205,7 @@ fn return_with_a_value_in_parentheses() {
     let get = |tag: &str| {
         std::fs::write(
             d.join("f.rax"),
-            format!("{{{{function($a): mixed}}}}\n{tag}\n{{{{/function}}}}"),
+            format!("function($a): mixed {{\n{tag}\n}}"),
         )
         .unwrap();
         let mut i = Interpreter::new();
@@ -212,15 +213,15 @@ fn return_with_a_value_in_parentheses() {
         i.run_source("{{f('a')}}")
     };
     for (tag, want) in [
-        ("{{return ($a)}}", "a"),
-        ("{{return($a)}}", "a"),
-        ("{{return ($a) . 'b'}}", "ab"),
-        ("{{return ($a . 'x') . ($a . 'y')}}", "axay"),
-        ("{{return (true ? '[' : '{') . $a}}", "[a"),
-        ("{{return (1 + 2) * 3}}", "9"),
-        ("{{return ([4, 5])[1]}}", "5"),
-        ("{{return ($a)|>upper}}", "A"),
-        ("{{return}}", ""),
+        ("return ($a);", "a"),
+        ("return($a);", "a"),
+        ("return ($a) . 'b';", "ab"),
+        ("return ($a . 'x') . ($a . 'y');", "axay"),
+        ("return (true ? '[' : '{') . $a;", "[a"),
+        ("return (1 + 2) * 3;", "9"),
+        ("return ([4, 5])[1];", "5"),
+        ("return ($a)|>upper;", "A"),
+        ("return;", ""),
     ] {
         assert_eq!(
             get(tag).unwrap_or_else(|e| panic!("{tag}: {e}")),
@@ -228,7 +229,7 @@ fn return_with_a_value_in_parentheses() {
             "{tag}"
         );
     }
-    for tag in ["{{return ()}}", "{{return (1, 2)}}"] {
+    for tag in ["return ();", "return (1, 2);"] {
         assert!(get(tag).is_err(), "{tag}");
     }
     std::fs::remove_dir_all(&d).unwrap();
@@ -242,7 +243,7 @@ fn a_function_has_a_return_type() {
     let get = |ty: &str, body: &str| {
         std::fs::write(
             d.join("f.rax"),
-            format!("{{{{function($a = 1){ty}}}}}{body}{{{{/function}}}}"),
+            format!("function($a = 1){ty} {{ {body} }}"),
         )
         .unwrap();
         let mut i = Interpreter::new();
@@ -250,34 +251,34 @@ fn a_function_has_a_return_type() {
         i.run_source("{{$v = f()}}{{type($v)}} {{json($v)}}")
     };
     for (ty, body, want) in [
-        (": string", "{{return 'a'}}", "string \"a\""),
-        (":STRING", "{{return 'a'}}", "string \"a\""),
-        (": int", "{{return 5}}", "int 5"),
-        (": integer", "{{return 5}}", "int 5"),
-        (": bool", "{{return 1 > 2}}", "boolean false"),
-        (": boolean", "{{return 1 > 2}}", "boolean false"),
-        (": ?boolean", "{{return null}}", "null null"),
-        (": integer|boolean", "{{return true}}", "boolean true"),
-        (": double", "{{return 1.5}}", "float 1.5"),
-        (": array", "{{return [1]}}", "array [1]"),
-        (": array", "{{return ['k' => 1]}}", "object {\"k\":1}"),
-        (": object", "{{return ['k' => 1]}}", "object {\"k\":1}"),
-        (": null", "{{return null}}", "null null"),
-        (": ?int", "{{return null}}", "null null"),
-        (": ?int", "{{return 5}}", "int 5"),
-        (": int | string | null", "{{return 'a'}}", "string \"a\""),
-        (": mixed", "{{return 1.5}}", "float 1.5"),
+        (": string", "return 'a';", "string \"a\""),
+        (":STRING", "return 'a';", "string \"a\""),
+        (": int", "return 5;", "int 5"),
+        (": integer", "return 5;", "int 5"),
+        (": bool", "return 1 > 2;", "boolean false"),
+        (": boolean", "return 1 > 2;", "boolean false"),
+        (": ?boolean", "return null;", "null null"),
+        (": integer|boolean", "return true;", "boolean true"),
+        (": double", "return 1.5;", "float 1.5"),
+        (": array", "return [1];", "array [1]"),
+        (": array", "return ['k' => 1];", "object {\"k\":1}"),
+        (": object", "return ['k' => 1];", "object {\"k\":1}"),
+        (": null", "return null;", "null null"),
+        (": ?int", "return null;", "null null"),
+        (": ?int", "return 5;", "int 5"),
+        (": int | string | null", "return 'a';", "string \"a\""),
+        (": mixed", "return 1.5;", "float 1.5"),
         (": mixed", "", "null null"),
         // an int fits in a float, as in PHP
-        (": float", "{{return 5}}", "float 5.0"),
-        (": int|float", "{{return 5}}", "int 5"),
+        (": float", "return 5;", "float 5.0"),
+        (": int|float", "return 5;", "int 5"),
         // without `{{return}}` it is the text that was printed
-        (": string", "b{{$a}}", "string \"b1\""),
-        (": string", " \n ", "string \"\""),
+        (": string", "echo 'b', $a;", "string \"b1\""),
+        (": string", "echo \" \\n \";", "string \"\""),
         (": ?string", "", "null null"),
-        (": void", "{{return}}", "null null"),
+        (": void", "return;", "null null"),
         (": void", "", "null null"),
-        (": void", "text", "string \"text\""),
+        (": void", "echo 'text';", "string \"text\""),
     ] {
         assert_eq!(
             get(ty, body).unwrap_or_else(|e| panic!("{ty} {body}: {e}")),
@@ -288,40 +289,40 @@ fn a_function_has_a_return_type() {
     for (ty, body, want) in [
         (
             "",
-            "{{return 1}}",
-            "a function needs a return type, as in {{function($a): string}}",
+            "return 1;",
+            "a function needs a return type, as in function($a): string { ... }",
         ),
         (
             ": int",
-            "{{return 'a'}}",
+            "return 'a';",
             "f() must return int, not string (line 1)",
         ),
         // nothing is converted
-        (": int", "{{return '5'}}", "f() must return int, not string"),
-        (": int", "{{return 1.0}}", "f() must return int, not float"),
+        (": int", "return '5';", "f() must return int, not string"),
+        (": int", "return 1.0;", "f() must return int, not float"),
         (
             ": string",
-            "{{return 5}}",
+            "return 5;",
             "f() must return string, not int",
         ),
-        (": string", "{{return}}", "f() must return string, not null"),
+        (": string", "return;", "f() must return string, not null"),
         (
             ": int|float",
-            "{{return null}}",
+            "return null;",
             "f() must return int|float, not null",
         ),
         (
             ": object",
-            "{{return [1]}}",
+            "return [1];",
             "f() must return object, not array",
         ),
-        (": void", "{{return 1}}", "f() must return void, not int"),
+        (": void", "return 1;", "f() must return void, not int"),
         (
             ": int",
             "",
-            "f() must return int, but it ended without {{return}}",
+            "f() must return int, but it ended without return",
         ),
-        (": int", "5", "f() must return int, not string"),
+        (": int", "echo 5;", "f() must return int, not string"),
         // a type that is not right
         (": text", "", "unknown return type 'text' (use string, int, integer, float, double, bool, boolean, array,"),
         (":", "", "a return type ends where a name belongs"),
@@ -329,8 +330,8 @@ fn a_function_has_a_return_type() {
         (": ?", "", "a return type ends where a name belongs"),
         (": int string", "", "unexpected 'string' in a return type"),
         (": 'int'", "", "in a return type"),
-        (": integer", "{{return 'a'}}", "f() must return integer, not string"),
-        (": boolean", "{{return 1}}", "f() must return boolean, not int"),
+        (": integer", "return 'a';", "f() must return integer, not string"),
+        (": boolean", "return 1;", "f() must return boolean, not int"),
         (": ?int|string", "", "a return type with ? has one name"),
         (": ?mixed", "", "mixed and void stand alone"),
         (": void|int", "", "mixed and void stand alone"),
@@ -346,7 +347,7 @@ fn a_function_has_a_return_type() {
     // a block
     std::fs::write(
         d.join("f.rax"),
-        "{{function(): string}}[{{$content}}]{{/function}}",
+        "function(): string { echo '[', $content, ']'; }",
     )
     .unwrap();
     let mut i = Interpreter::new();
@@ -363,7 +364,7 @@ fn a_function_can_have_argument_types() {
     let get = |params: &str, args: &str| {
         std::fs::write(
             d.join("f.rax"),
-            format!("{{{{function({params}): string}}}}{{{{return type($a) . ' ' . json($a)}}}}{{{{/function}}}}"),
+            format!("function({params}): string {{ return type($a) . ' ' . json($a); }}"),
         )
         .unwrap();
         let mut i = Interpreter::new();
@@ -449,12 +450,12 @@ fn a_function_can_have_argument_types() {
         i.function_dirs.push(d.clone());
         i.run_source(src)
     };
-    let code = "{{code}}function (float $a, ?string $b = null): string { return json($arguments); }{{/code}}";
+    let code = "function (float $a, ?string $b = null): string { return json($arguments); }";
     assert_eq!(run(code, "{{f(1, 'x', 2)}}").unwrap(), "[1.0,\"x\",2]");
     assert_eq!(run(code, "{{1|>f}}").unwrap(), "[1.0]");
     let e = run(code, "{{1|>f:2}}").unwrap_err();
     assert!(e.contains("f() expects ?string for $b, not int"), "{e}");
-    let block = "{{function(string $a): string}}{{$a}}[{{$content}}]{{/function}}";
+    let block = "function(string $a): string { echo $a, '[', $content, ']'; }";
     assert_eq!(run(block, "{{f('x')}}a{{/f}}").unwrap(), "x[a]");
     let e = run(block, "{{f(1)}}a{{/f}}").unwrap_err();
     assert!(e.contains("f() expects string for $a, not int"), "{e}");
@@ -501,26 +502,15 @@ fn a_function_file_holds_one_function() {
         i.function_dirs.push(dir.clone());
         i.run_source(src)
     };
-    let one = "{{function(): int}}{{return 1}}{{/function}}";
-    let two = "{{function(): int}}{{return 2}}{{/function}}";
-    let code = "function(): int { return 3; }";
+    let one = "function(): int { return 1; }";
+    let two = "function(): int { return 2; }";
     for (file, line) in [
         (format!("{one}\n{two}"), 2),
         (format!("{one}{two}"), 1),
         // the same function twice, and three of them: the second is named
         (format!("{one}\n\n{one}"), 3),
         (format!("{one}\n{two}\n{one}"), 2),
-        // in code blocks: in one, in two, and next to a tag
-        (format!("{{{{code}}}}\n{code}\n\n{code}\n{{{{/code}}}}"), 4),
-        (
-            format!("{{{{code}}}}{code}{{{{/code}}}}\n{{{{code}}}}{code}{{{{/code}}}}"),
-            2,
-        ),
-        (format!("{one}\n{{{{code}}}}\n{code}{{{{/code}}}}"), 3),
-        (
-            format!("{{{{code}}}}{code}{{{{/code}}}}\n// text\n{two}"),
-            3,
-        ),
+        (format!("// text\n{one} /*\n*/ {two}"), 3),
     ] {
         for src in [
             "{{f()}}",
@@ -537,14 +527,11 @@ fn a_function_file_holds_one_function() {
             );
         }
     }
-    // text, comments and other tags around one function are fine
+    // comments around one function are fine, also with a tag in them
     for file in [
         one.to_string(),
-        format!("{{{{/* {two} */}}}}\ntext\n{one}\ntext {{{{$a = 1}}}}"),
-        format!("{{{{literal}}}}{two}{{{{/literal}}}}{one}"),
-        format!(
-            "{{{{code}}}}/* {code} */ function(): int {{ return 1; }} // {code}\n{{{{/code}}}}"
-        ),
+        format!("\n/* {two} */\n{one} // {two}"),
+        format!("// {{{{/code}}}} {two}\n{one}\n# {{{{code}}}}"),
     ] {
         assert_eq!(
             run(&file, "{{f()}}{{f()}}").unwrap_or_else(|e| panic!("{file}: {e}")),
@@ -565,11 +552,14 @@ fn a_void_function_prints_in_a_code_block() {
     let dir = std::env::temp_dir().join(format!("raxon_void_{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     for (name, text) in [
-        ("show", "{{code}}function($a): void { echo '<', $a, '>'; if ($a == 2) { return; } echo '!'; }{{/code}}"),
-        ("outer", "{{code}}function(): void { show(1); show(2); }{{/code}}"),
-        ("text", "{{function(): string}}text{{/function}}"),
-        ("any", "{{function(): mixed}}any{{/function}}"),
-        ("quiet", "{{function(): void}}{{$a = 1}}{{/function}}"),
+        (
+            "show",
+            "function($a): void { echo '<', $a, '>'; if ($a == 2) { return; } echo '!'; }",
+        ),
+        ("outer", "function(): void { show(1); show(2); }"),
+        ("text", "function(): string { echo 'text'; }"),
+        ("any", "function(): mixed { echo 'any'; }"),
+        ("quiet", "function(): void { $a = 1; }"),
     ] {
         std::fs::write(dir.join(format!("{name}.rax")), text).unwrap();
     }
@@ -734,6 +724,92 @@ fn a_code_block_runs_statements() {
 }
 
 #[test]
+fn a_switch_in_a_code_block() {
+    let get = |code: &str| {
+        Interpreter::new()
+            .run_source(&format!("{{{{code}}}}{code}{{{{/code}}}}"))
+            .unwrap_or_else(|e| panic!("{code}: {e}"))
+    };
+    // without break it goes on into the next case; default is used when nothing is equal
+    let fall = |v: &str| {
+        get(&format!("switch ({v}) {{ case 1: echo 'one '; case 2: case 3: echo 'two-three '; break; default: echo 'other '; case 4: echo 'four '; }} echo 'end';"))
+    };
+    assert_eq!(fall("1"), "one two-three end");
+    assert_eq!(fall("2"), "two-three end");
+    assert_eq!(fall("3"), "two-three end");
+    assert_eq!(fall("4"), "four end");
+    assert_eq!(fall("5"), "other four end");
+    // compared as `==` does
+    assert_eq!(fall("'1'"), "one two-three end");
+    assert_eq!(fall("'a'"), "other four end");
+    for (code, want) in [
+        ("switch (1) { }", ""),
+        ("switch (1) { case 2: echo 'a'; }", ""),
+        ("switch (null) { case false: echo 'a'; }", "a"),
+        ("$a = 5; switch (true) { case $a < 3: echo 'low'; break; case $a < 9: echo 'mid'; break; default: echo 'high'; }", "mid"),
+        // a `:` that does not end the case
+        ("switch ('b:') { case 'a:': echo 1; break; case \"b:\": echo 2; }", "2"),
+        ("switch (2) { case true ? 2 : 3: echo 'a'; }", "a"),
+        ("switch (2) { case 0 ?: 2: echo 'a'; }", "a"),
+        ("switch (2) { case $x ?? 2: echo 'a'; }", "a"),
+        ("switch (2) { case ['k' => 2]['k']: echo 'a'; }", "a"),
+        ("switch ('A') { case 'a'|>upper: echo 'a'; }", "a"),
+        ("switch (1) { case(1): echo 'a'; break; case'b':echo 'b'; }", "a"),
+        ("switch (3) { case 1: // :\n case /* 2: */ 3 : echo 'a'; default : ; }", "a"),
+        // the values are read in order, and only as far as needed
+        ("switch (1) { case 1: echo 'a'; break; case 1 / 0: echo 'b'; }", "a"),
+        // in loops: break ends the switch, continue goes on with the loop
+        ("foreach ([1, 2, 3] as $x) { switch ($x) { case 2: continue; default: echo $x; break; } echo ';'; }", "1;3;"),
+        ("switch (1) { case 1: foreach ([1, 2, 3] as $x) { if ($x == 2) { break; } echo $x; } echo 'a'; }", "1a"),
+        ("switch (1) { case 1: switch (2) { case 2: echo 'a'; break; } echo 'b'; break; case 3: echo 'c'; }", "ab"),
+        ("switch (1) { case 1: if (1) { echo 'a'; break; } echo 'b'; }", "a"),
+        ("switch (1) { case 1: echo 'a'; return; } echo 'b';", "a"),
+    ] {
+        assert_eq!(get(code), want, "{code}");
+    }
+    for (code, want) in [
+        (
+            "switch (1) { case 1: continue; }",
+            "can only be used inside while, for or foreach",
+        ),
+        (
+            "switch (1) { case 1: } break;",
+            "can only be used inside while, for or foreach",
+        ),
+        ("switch (1, 2) { }", "expected exactly one condition"),
+        (
+            "switch (1) { case 1, 2: }",
+            "unexpected ',' in expression (line 1)",
+        ),
+        ("switch (1) { case 1:\ncase 1 / 0: }\n", ""),
+        (
+            "switch (2) { case 1:\ncase 1 / 0: }",
+            "division by zero (line 1)",
+        ),
+    ] {
+        let r = Interpreter::new().run_source(&format!("{{{{code}}}}{code}{{{{/code}}}}"));
+        if want.is_empty() {
+            assert_eq!(r.unwrap(), "", "{code}");
+        } else {
+            let e = r.unwrap_err();
+            assert!(e.contains(want), "{code}: expected '{want}' in: {e}");
+        }
+    }
+    // in a tag these are the names of functions, also next to a code block with a switch
+    fails(
+        "{{switch(1)}}{{code}}switch (1) { }{{/code}}",
+        "unknown function 'switch'",
+    );
+    fails("{{case(1)}}", "unknown function 'case'");
+    // the same from compiled JSON
+    let text = compile("{{code}}switch (2) { case 1: echo 1; default: echo 2; }{{/code}}")
+        .unwrap()
+        .to_json(false);
+    let out = Interpreter::new().run_value(&json::parse(&text).unwrap());
+    assert_eq!(out.unwrap(), "2");
+}
+
+#[test]
 fn errors_in_a_code_block() {
     fails(
         "{{code}}\n$a = 1;\necho 1 / 0;{{/code}}",
@@ -779,20 +855,105 @@ fn errors_in_a_code_block() {
 }
 
 #[test]
-fn a_function_file_can_be_a_code_block() {
+fn a_function_file_is_code() {
     let dir = std::env::temp_dir().join(format!("raxon_code_{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::create_dir_all(dir.join("Function")).unwrap();
     for (name, text) in [
-        // the whole file, and only the contents
-        ("sum", "{{code}}\n// adds\nfunction ($a, $b = 1): int {\n    if ($b == 0) { return $a; }\n    return $a + $b;\n}\n{{/code}}\n"),
-        ("twice", "{{function($a): integer}}\n{{code}}\nreturn sum($a, $a);\n{{/code}}\n{{/function}}\n"),
-        ("hello", "{{code}}function($name): string { echo 'Hello ', $name; }{{/code}}"),
+        ("sum", "// adds\nfunction ($a, $b = 1): int {\n    if ($b == 0) { return $a; }\n    return $a + $b;\n}\n"),
+        ("Function/twice", "\u{feff}function($a): integer { return sum($a, $a); }"),
+        ("hello", "function($name): string { echo 'Hello ', $name; }"),
+        // `{{/code}}` ends nothing here
+        ("tag", "function(): string { // {{/code}}\n return '{{/code}}'; }"),
+        // errors
+        ("old", "\n {{function(): int}}{{return 1}}{{/function}}"),
+        ("block", "{{code}}function(): int { return 1; }{{/code}}"),
+        ("late", "function(): int { return 1; }\n{{/code}}"),
+        ("quote", "function(): string {\n return 'a; }"),
+        ("comment", "function(): int { return 1; }\n/* x"),
+        ("open", "function(): int { return 1;"),
+        ("fault", "function(): int {\n\n return 1 / 0; }"),
+        ("nothing", ""),
     ] {
         std::fs::write(dir.join(format!("{name}.rax")), text).unwrap();
     }
     let mut i = Interpreter::new();
     i.function_dirs.push(dir.clone());
-    let out = i.run_source("{{sum(1)}} {{sum(2, 0)}} {{code}}echo twice(4), ' ', hello('Ada'); hello('nobody');{{/code}}");
+    i.base_dir = dir.clone();
+    let mut run = |src: &str| i.run_source(src);
+    assert_eq!(
+        run("{{sum(1)}} {{sum(2, 0)}} {{tag()}} {{code}}echo twice(4), ' ', hello('Ada'); hello('nobody');{{/code}}").unwrap(),
+        "2 2 {{/code}} 8 Hello Ada"
+    );
+    for (src, want) in [
+        ("{{old()}}", "old.rax: unexpected '{{': a function file is code, without tags: function($a): string { ... } (line 2, column 2)"),
+        ("{{block()}}", "block.rax: unexpected '{{': a function file is code"),
+        ("{{late()}}", "late.rax: unexpected '{{': a code block holds statements, not tags (line 2, column 1)"),
+        ("{{quote()}}", "quote.rax: unterminated string in a code block (line 2, column 9)"),
+        ("{{comment()}}", "comment.rax: unterminated comment: /* has no */ (line 2, column 1)"),
+        ("{{open()}}", "open.rax: the { of 'function' has no }"),
+        ("{{fault()}}", "division by zero (line 3) (in fault())"),
+        ("{{nothing()}}", "nothing.rax: no function: write function($a): string { ... }"),
+        // not a template, so it can't be run as one
+        ("{{require('Function/twice.rax')}}", "function() can only be used in its own function file"),
+    ] {
+        let e = run(src).unwrap_err();
+        assert!(e.contains(want), "{src}: expected '{want}' in: {e}");
+    }
     std::fs::remove_dir_all(&dir).unwrap();
-    assert_eq!(out.unwrap(), "2 2 8 Hello Ada");
+}
+
+#[test]
+fn the_new_sample_templates_run() {
+    let run = |file: &str| {
+        let path = format!("{}/tests/Rax/{file}", env!("CARGO_MANIFEST_DIR"));
+        external()
+            .run_file(path)
+            .unwrap_or_else(|e| panic!("{file}: {e}"))
+            .replace('\r', "")
+    };
+    assert_eq!(
+        run("Switch.rax").trim_end(),
+        "Monday: workday, go to work\nfriday: almost weekend, finish early\nSUNDAY: weekend, sleep in\n3: workday, go to work\n6: weekend, sleep in\nsomeday: unknown day, check the calendar"
+    );
+    assert_eq!(run("Array.rax").trim(), "{\n    \"0\": 2,\n    \"2\": 3\n}");
+    assert_eq!(run("Modifier.rax").trim(), "test123");
+    assert!(run("Config.rax").contains("\"template\": \"\""));
+}
+
+#[test]
+fn a_cast_gives_an_argument_its_type() {
+    // square(int|float $n)
+    let run = |src: &str| {
+        let mut i = Interpreter::new();
+        i.function_dirs
+            .push(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/Rax/Function").into());
+        i.run_source(src)
+    };
+    for (src, want) in [
+        ("{{square((int) '5')}}", "25"),
+        ("{{type(square((int) '5'))}}", "int"),
+        ("{{square((int) '-5')}}", "25"),
+        ("{{square((float) '1.5')}}", "2.25"),
+        ("{{$a = '5'}}{{square((int) $a)}} {{type($a)}}", "25 string"),
+        // the cast is for '5' only
+        ("{{square((int) '5' + 1)}}", "36"),
+        ("{{((int) '5')|>square}}", "25"),
+        ("{{code}}echo square((int) '5');{{/code}}", "25"),
+    ] {
+        assert_eq!(
+            run(src).unwrap_or_else(|e| panic!("{src}: {e}")),
+            want,
+            "{src}"
+        );
+    }
+    let no_text = "square() expects int|float for $n, not string (line 1)";
+    for (src, want) in [
+        ("{{square('5')}}", no_text),
+        // a modifier takes the one value before it, so this is `(int) square('5')`
+        ("{{(int) '5'|>square}}", no_text),
+        ("{{square((int) 'abc')}}", "'abc' is not numeric"),
+    ] {
+        let e = run(src).unwrap_err();
+        assert!(e.contains(want), "{src}: expected '{want}' in: {e}");
+    }
 }

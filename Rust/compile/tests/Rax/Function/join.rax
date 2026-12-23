@@ -1,5 +1,4 @@
-{{code}}
-function($list, $separator = ', '): string {
+function(array $list, string $separator = ', '): string {
     $out = '';
     $first = true;
     foreach ($list as $item) {
@@ -12,4 +11,3 @@ function($list, $separator = ', '): string {
     }
     return $out;
 }
-{{/code}}

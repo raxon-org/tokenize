@@ -1,4 +1,3 @@
-{{code}}
 // one value of debug(): `$indent` is the space in front of its lines
 function(mixed $value, string $indent = ''): string {
     $type = type($value);
@@ -17,4 +16,3 @@ function(mixed $value, string $indent = ''): string {
     $out .= "\n" . $indent;
     return $type == 'object' ? '{' . $out . '}' : '[' . $out . ']';
 }
-{{/code}}

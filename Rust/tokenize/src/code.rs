@@ -1,5 +1,6 @@
 //! `{{code}} ... {{/code}}`: statements as in PHP, without `{{` and `}}`. Each statement becomes the node its tag would
-//! give (`if($a) {` that of `{{if($a)}}`, and its `}` that of `{{/if}}`), marked with `is_code`.
+//! give (`if($a) {` that of `{{if($a)}}`, and its `}` that of `{{/if}}`), marked with `is_code`. A function file is code from
+//! start to end, without the two tags.
 use crate::expr::*;
 use crate::parser::{find_close_tag, is_close_tag, parse_tag, tag_node};
 use crate::value::Value;
@@ -36,8 +37,14 @@ impl Place {
 
 /// The inside of a code block: `c`, which starts just after `{{code}}`, up to its `{{/code}}`, with a space for every
 /// character of a comment, so that places stay the same. `tag` is the place of `{{code}}` and `from` that of `c`. In a
-/// string or a `/* */` comment `{{/code}}` is text; it does end a `//` or `#` comment, as `?>` does in PHP.
-pub(crate) fn without_comments(c: &[char], tag: Place, from: Place) -> Result<Vec<char>, String> {
+/// string or a `/* */` comment `{{/code}}` is text; it does end a `//` or `#` comment, as `?>` does in PHP. Without a
+/// `tag` all of `c` is code, and `{{/code}}` means nothing.
+pub(crate) fn without_comments(
+    c: &[char],
+    tag: Option<Place>,
+    from: Place,
+) -> Result<Vec<char>, String> {
+    let ends = |j: usize| tag.is_some() && is_close_tag(c, j, "code");
     let mut out = vec![];
     let blank = |x: &char| if *x == '\n' { '\n' } else { ' ' };
     let mut quote: Option<(char, usize)> = None;
@@ -50,7 +57,7 @@ pub(crate) fn without_comments(c: &[char], tag: Place, from: Place) -> Result<Ve
             } else if c[j] == q {
                 quote = None;
             }
-        } else if is_close_tag(c, j, "code") {
+        } else if ends(j) {
             return Ok(out);
         } else if c[j] == '/' && c.get(j + 1) == Some(&'*') {
             let end = (j + 2..c.len().saturating_sub(1))
@@ -65,7 +72,7 @@ pub(crate) fn without_comments(c: &[char], tag: Place, from: Place) -> Result<Ve
         } else if (c[j] == '/' && c.get(j + 1) == Some(&'/'))
             || (c[j] == '#' && c.get(j + 1) != Some(&'['))
         {
-            while j < c.len() && !matches!(c[j], '\n' | '\r') && !is_close_tag(c, j, "code") {
+            while j < c.len() && !matches!(c[j], '\n' | '\r') && !ends(j) {
                 out.push(' ');
                 j += 1;
             }
@@ -76,12 +83,33 @@ pub(crate) fn without_comments(c: &[char], tag: Place, from: Place) -> Result<Ve
         out.push(c[j]);
         j += 1;
     }
-    Err(match quote {
-        Some((_, start)) if find_close_tag(c, start, "code").is_some() => from
-            .forward(c, start)
-            .error("unterminated string in a code block"),
-        _ => tag.error("{{code}} without {{/code}}"),
-    })
+    match (quote, tag) {
+        (Some((_, start)), _) if tag.is_none() || find_close_tag(c, start, "code").is_some() => {
+            Err(from
+                .forward(c, start)
+                .error("unterminated string in a code block"))
+        }
+        (_, Some(tag)) => Err(tag.error("{{code}} without {{/code}}")),
+        _ => Ok(out),
+    }
+}
+
+/// The nodes of a function file: `c` is all of it.
+pub(crate) fn file_nodes(c: &[char]) -> Result<Vec<(usize, Value)>, String> {
+    let from = Place {
+        pos: 0,
+        line: 1,
+        col: 1,
+    };
+    let clean = without_comments(c, None, from)?;
+    if let Some(j) = clean.iter().position(|x| !x.is_whitespace()) {
+        if clean[j..].starts_with(&['{', '{']) {
+            return Err(from.forward(c, j).error(
+                "unexpected '{{': a function file is code, without tags: function($a): string { ... }",
+            ));
+        }
+    }
+    nodes(c, &clean, from)
 }
 
 /// A statement with a `{` that is not closed yet.
@@ -89,6 +117,9 @@ struct Open {
     name: &'static str,
     /// In the `else` of an `if`: no other branch may follow.
     in_else: bool,
+    /// In a `switch`: a `case` or `default` was read, and a `default`.
+    in_case: bool,
+    has_default: bool,
     at: Place,
 }
 
@@ -193,7 +224,18 @@ impl Reader<'_> {
             _ => {}
         }
         let (word, end) = self.word(start);
-        for name in ["if", "while", "for", "foreach", "function"] {
+        if word == "case" || word == "default" {
+            self.case(&word, end)?;
+            return Ok(true);
+        }
+        if let Some(o) = self.open.last() {
+            if o.name == "switch" && !o.in_case {
+                return Err(self
+                    .at
+                    .error("a switch starts with 'case ...:' or 'default:'"));
+            }
+        }
+        for name in ["if", "while", "for", "foreach", "switch", "function"] {
             if word == name {
                 self.header(name, name, end)?;
                 return Ok(true);
@@ -261,6 +303,38 @@ impl Reader<'_> {
         }
     }
 
+    /// `case value:` or `default:`, directly in a `switch`.
+    fn case(&mut self, word: &str, word_end: usize) -> Result<(), String> {
+        let is_default = word == "default";
+        let at = self.at;
+        let Some(o) = self.open.last_mut().filter(|o| o.name == "switch") else {
+            return Err(at.error(format!("'{word}' without 'switch'")));
+        };
+        if is_default && o.has_default {
+            return Err(at.error("a switch has one 'default'"));
+        }
+        o.in_case = true;
+        o.has_default |= is_default;
+        let colon = label_end(self.c, word_end)
+            .ok_or_else(|| at.error(format!("missing ':' after '{word}'")))?;
+        let value = &self.c[word_end..colon];
+        let text: String = value.iter().collect();
+        if is_default {
+            if !text.trim().is_empty() {
+                return Err(at.error(format!("unexpected '{}' after 'default'", text.trim())));
+            }
+            return self.add(colon + 1, |info| {
+                parse_tag(&['d', 'e', 'f', 'a', 'u', 'l', 't'], info)
+            });
+        }
+        if text.trim().is_empty() {
+            return Err(at.error("missing value after 'case'"));
+        }
+        self.add(colon + 1, |info| {
+            Ok(method("case", vec![value_of(&text, info, true)?]))
+        })
+    }
+
     /// `name(...)` and the `{` after it. `tag` is the name of its tag, and `paren` is where to look for the `(`.
     fn header(
         &mut self,
@@ -312,6 +386,8 @@ impl Reader<'_> {
         self.open.push(Open {
             name,
             in_else: what == "else",
+            in_case: false,
+            has_default: false,
             at,
         });
         Ok(())
@@ -338,6 +414,36 @@ impl Reader<'_> {
     }
 }
 
+/// Where the `:` is that ends the value of a `case` from `j`: not one in a string or brackets, or of a `? :`. `None` when the
+/// statement ends first.
+fn label_end(c: &[char], mut j: usize) -> Option<usize> {
+    let mut choices = 0; // every `?` still without its `:`
+    let mut depth = 0;
+    let mut quote: Option<char> = None;
+    while j < c.len() {
+        match quote {
+            Some(_) if c[j] == '\\' => j += 1,
+            Some(q) if c[j] == q => quote = None,
+            Some(_) => {}
+            None => match c[j] {
+                '\'' | '"' => quote = Some(c[j]),
+                ';' | '{' | '}' => return None,
+                '(' | '[' => depth += 1,
+                ')' | ']' => depth -= 1,
+                _ if depth > 0 => {}
+                // `??`
+                '?' if c.get(j + 1) == Some(&'?') => j += 1,
+                '?' => choices += 1,
+                ':' if choices > 0 => choices -= 1,
+                ':' => return Some(j),
+                _ => {}
+            },
+        }
+        j += 1;
+    }
+    None
+}
+
 /// `echo a, b` or `print a`: a method node with the values as arguments.
 fn output(word: &str, rest: &[char], info: &TagInfo) -> Result<Kind, String> {
     let text: String = rest.iter().collect();
@@ -355,11 +461,15 @@ fn output(word: &str, rest: &[char], info: &TagInfo) -> Result<Kind, String> {
         .iter()
         .map(|a| value_of(a, info, true))
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(vec![(
+    Ok(method(word, args))
+}
+
+fn method(name: &str, args: Vec<Value>) -> Kind {
+    vec![(
         "method",
         obj(vec![
-            ("name", word.into()),
+            ("name", name.into()),
             ("argument", Value::Array(args.into())),
         ]),
-    )])
+    )]
 }

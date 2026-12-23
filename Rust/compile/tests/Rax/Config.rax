@@ -1,0 +1,6 @@
+{
+    "data" : {
+        "a": 2,
+        "template": "{{config('project.dir.root')|>string.to.upper}}"
+    }
+}

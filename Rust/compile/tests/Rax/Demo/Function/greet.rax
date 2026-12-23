@@ -1,5 +1,3 @@
-{{code}}
-function($name, $greeting = 'Hello'): string {
+function(string $name, string $greeting = 'Hello'): string {
     return $greeting + ', ' + $name + '!';
 }
-{{/code}}

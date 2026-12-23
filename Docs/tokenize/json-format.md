@@ -93,7 +93,9 @@ after `column`. Its kind is that of the tag that does the same:
 
 | Statement | Node |
 |---|---|
-| `if ($a) {`, `while (…) {`, `for (…) {`, `foreach (…) {` | `method` |
+| `if ($a) {`, `while (…) {`, `for (…) {`, `foreach (…) {`, `switch (…) {` | `method` |
+| `case 1:` | `method` with the name `case` and the value as argument |
+| `default:` | `marker` |
 | `else if (…) {`, `elseif (…) {` | `method` with the name `elseif` |
 | `else {`, `break;`, `continue;`, `return;` | `marker` |
 | the `}` that ends an `if`, `while`, … | `marker` with `is_close`: `true` and the name `if`, `while`, … |
@@ -101,6 +103,7 @@ after `column`. Its kind is that of the tag that does the same:
 | any other, such as `$a = 1;`, `f($a);`, `return $a;` | as the tag `{{$a = 1}}`, `{{f($a)}}`, `{{return $a}}` |
 
 `tag` is the text of the statement as written, with its `;` or `{`. White space and comments between statements give no nodes.
+A [function file](parser.rs.md#function-files) has only such nodes, without the two markers.
 
 ```json
 {

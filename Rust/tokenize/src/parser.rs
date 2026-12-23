@@ -28,10 +28,25 @@ impl Default for Options {
 /// `compile_file` with other limits.
 pub fn compile_file_with(path: &str, options: &Options) -> Result<Value, String> {
     let src = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+    let is_function = is_function_file(path.as_ref());
     crate::stack::with_stack(options.stack_size, || {
         set_expr_limit(options.nesting); // the limit is per thread: this is the thread that tokenizes
-        compile_inner(&src)
+        if is_function {
+            compile_function_here(&src)
+        } else {
+            compile_inner(&src)
+        }
     })
+}
+
+/// Whether `path` is in a folder named `Function`: such a file holds a function, so it is code (see `compile_function_here`).
+pub fn is_function_file(path: &std::path::Path) -> bool {
+    let dir = match path.parent() {
+        Some(d) if !d.as_os_str().is_empty() => d,
+        _ => std::path::Path::new("."),
+    };
+    dir.canonicalize()
+        .is_ok_and(|d| d.file_name().is_some_and(|n| n == "Function"))
 }
 
 /// Compiles on a thread with a large stack, so the nesting cap (1024 levels by default) is safe on any caller thread.
@@ -43,6 +58,17 @@ pub fn compile(source: &str) -> Result<Value, String> {
 /// program that runs the tokenizer on a thread of its own; `compile` is the safe choice on any other thread.
 pub fn compile_here(source: &str) -> Result<Value, String> {
     compile_inner(source)
+}
+
+/// `compile_here` for a function file: all of it is code, as if it were between `{{code}}` and `{{/code}}`.
+pub fn compile_function_here(source: &str) -> Result<Value, String> {
+    let source = source.strip_prefix('\u{feff}').unwrap_or(source);
+    let c: Vec<char> = source.chars().collect();
+    let mut out = vec![];
+    for (line, node) in code::file_nodes(&c)? {
+        push(&mut out, line, node);
+    }
+    Ok(by_line(out))
 }
 
 pub(crate) fn compile_inner(source: &str) -> Result<Value, String> {
@@ -113,7 +139,7 @@ pub(crate) fn compile_inner(source: &str) -> Result<Value, String> {
             if opens_code {
                 let place = |line, col| Place { pos: 0, line, col };
                 let from = place(line, col);
-                let clean = code::without_comments(&c[i..], place(sl, sc), from)?;
+                let clean = code::without_comments(&c[i..], Some(place(sl, sc)), from)?;
                 for (l, node) in code::nodes(&c[i..], &clean, from)? {
                     push(&mut out, l, node);
                 }
@@ -140,11 +166,16 @@ pub(crate) fn compile_inner(source: &str) -> Result<Value, String> {
         }
     }
     flush_text(&mut out, &mut text, tl, tc, false);
-    Ok(Value::Object(std::sync::Arc::new(
-        out.into_iter()
+    Ok(by_line(out))
+}
+
+fn by_line(nodes: Vec<(usize, Vec<Value>)>) -> Value {
+    Value::Object(std::sync::Arc::new(
+        nodes
+            .into_iter()
             .map(|(l, v)| (l.to_string(), Value::Array(v.into())))
             .collect(),
-    )))
+    ))
 }
 
 /// The node of a tag, or of a statement in a code block (`is_code`): its position and then its kind. `last` is the line

@@ -106,6 +106,8 @@ nearby cases that already worked still do.
 | `a_code_block_gives_the_nodes_of_tags` | The statements of a [code block](code.rs.md) give the same nodes as the same tags. |
 | `a_code_block_has_positions` | `tag`, `line`, `length` and `column` of statements, also over two lines and after a comment. |
 | `a_code_block_that_is_wrong_is_an_error` | Every error of a code block, with its position. |
+| `a_switch_gives_nodes` | `switch`, `case`, `default` and the end of a `switch`. |
+| `a_file_in_a_function_folder_is_code` | Its nodes and positions, a byte order mark, an empty file, and tags in it as an error; in another folder it is text. |
 | `the_end_of_a_block_may_hold_a_comment` | `{{/code /* x */}}` and `{{/literal // x}}`, and what doesn't end a block. |
 
 ## Comparing with the original compiler
