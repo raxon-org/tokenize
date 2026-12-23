@@ -3,7 +3,7 @@
 ```toml
 [package]
 name = "raxon_compile"
-version = "0.1.9"
+version = "2026.12.10"
 edition = "2021"
 
 [lib]                     # the library: src/lib.rs

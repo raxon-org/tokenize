@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "raxon_compile"
-version = "0.1.9"
+version = "2026.12.10"
 dependencies = [
  "raxon_data",
  "raxon_tokenize",
@@ -12,8 +12,8 @@ dependencies = [
 
 [[package]]
 name = "raxon_data"
-version = "0.1.9"
+version = "2026.12.10"
 
 [[package]]
 name = "raxon_tokenize"
-version = "0.1.9"
+version = "2026.12.10"
