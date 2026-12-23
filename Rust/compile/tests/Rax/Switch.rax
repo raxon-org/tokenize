@@ -1,5 +1,18 @@
 {{code}}
-foreach (['Monday', 'friday', 'SUNDAY', 3, 6, 'someday'] as $day) {
+  foreach ([1, 2, 3] as $x) {
+      if($x === 1){
+        continue;
+      }
+      switch ($x) {
+          case 2:
+              continue 2;
+          default:
+              echo $x;
+      }
+      echo ';';
+  }
+  echo "\n";
+  foreach (['Monday', 'friday', 'SUNDAY', 3, 6, 'someday'] as $day) {
     $type = day.type($day);
     echo $day, ': ', $type, ', ';
     switch ($type) {
@@ -16,5 +29,5 @@ foreach (['Monday', 'friday', 'SUNDAY', 3, 6, 'someday'] as $day) {
             echo 'check the calendar';
     }
     echo "\n";
-}
+  }
 {{/code}}

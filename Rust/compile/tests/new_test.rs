@@ -918,7 +918,7 @@ fn the_new_sample_templates_run() {
     };
     assert_eq!(
         run("Switch.rax").trim_end(),
-        "Monday: workday, go to work\nfriday: almost weekend, finish early\nSUNDAY: weekend, sleep in\n3: workday, go to work\n6: weekend, sleep in\nsomeday: unknown day, check the calendar"
+        "3;\nMonday: workday, go to work\nfriday: almost weekend, finish early\nSUNDAY: weekend, sleep in\n3: workday, go to work\n6: weekend, sleep in\nsomeday: unknown day, check the calendar"
     );
     assert_eq!(run("Array.rax").trim(), "{\n    \"0\": 2,\n    \"2\": 3\n}");
     assert_eq!(run("Modifier.rax").trim(), "test123");
