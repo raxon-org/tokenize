@@ -1,6 +1,6 @@
 [package]
 name = "raxon_tokenize"
-version = "0.1.8"
+version = "0.1.9"
 edition = "2021"
 description = "Tokenizer for Raxon .rax files: compiles a .rax source to its JSON token structure"
 

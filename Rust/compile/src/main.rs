@@ -30,6 +30,17 @@ fn emit(text: &str) {
     }
 }
 
+/// Writes the warnings to stderr. They don't change the output or the exit code, so a stderr that is closed is no error.
+fn warn(warnings: &[String]) {
+    use std::io::Write;
+    let mut err = std::io::stderr().lock();
+    for w in warnings {
+        if writeln!(err, "warning: {w}").is_err() {
+            return;
+        }
+    }
+}
+
 const USAGE: &str = "usage: compile <file.rax|file.json> [output] [-functions=dir] [-data=file.json] [-set=name=value]   (compile and run a template: output to the file, or stdout)
        the input and output can also be options: -input=a.rax -output=a.html, or several: -input[]=a.rax -input[]=b.rax -output[]=a.html -output[]=b.html
        -functions=, -data= and -set= can be given several times as -functions[]=, -data[]= and -set[]=; one data file is used for every input, several need one per input
@@ -410,7 +421,10 @@ fn run(args: &[String]) {
     }
     // every input runs on its own interpreter; the first failure stops the rest
     for (n, file) in inputs.items.iter().enumerate() {
-        match o.interpreter(n).run_file(file) {
+        let mut i = o.interpreter(n);
+        let r = i.run_file(file);
+        warn(&i.warnings);
+        match r {
             Ok(out) => match outputs.items.get(n) {
                 Some(path) => {
                     std::fs::write(path, out).unwrap_or_else(|e| die(format!("{path}: {e}")))

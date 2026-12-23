@@ -5,11 +5,11 @@ tests/
 ├── errors_test.rs    errors, limits and the command line (133 tests)
 ├── interp_test.rs    the results of templates (58)
 ├── search_test.rs    binary search (15)
-├── new_test.rs       what the original couldn't do (22)
+├── new_test.rs       what the original couldn't do (25)
 └── Rax/              sample templates, copied from Input/Rax
 ```
 
-Together 228 tests. The first three files are the tests of the original compiler, without those that only tested the tokenizer: these are
+Together 231 tests. The first three files are the tests of the original compiler, without those that only tested the tokenizer: these are
 in [`Rust/tokenize`](../tokenize/tests.md).
 
 ## Running
@@ -83,6 +83,9 @@ Run these also after a change in `Rust/tokenize` or `Rust/data`.
 | `a_line_with_only_comments_is_removed` | Comment lines, also in blocks, with Windows line ends and from compiled JSON; other empty lines stay. |
 | `a_code_block_runs_statements` | Every statement in `{{code}}`, comments, what prints and what doesn't, and between tags. |
 | `a_switch_in_a_code_block` | Falling through, `default`, `==`, a `:` in a value, `break` and `continue` with loops, and `switch` as a function name in a tag. |
+| `break_and_continue_with_a_number` | `break 2`, `continue 2` and higher in tags and code blocks, with a `switch` as a level, and every number that is wrong. |
+| `break_and_continue_with_a_variable` | `break $break` with `$break = 5` in six loops, `continue` too, an item, another number each round, and values that are wrong. |
+| `continue_in_a_switch_gives_a_warning` | The texts, once for every place, from function files and `require`, and on stderr. |
 | `errors_in_a_code_block` | Errors name the right line, a missing `;` gets a hint, and very deep nesting is an error. |
 | `a_function_file_is_code` | Function files without tags, in both kinds of folder. Tags in one, an open string, comment or `{`, and no function are errors with the right line. |
 | `a_cast_gives_an_argument_its_type` | `square((int) '5')` works where `square('5')` is an error, also with a modifier and in a code block. |

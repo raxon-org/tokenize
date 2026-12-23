@@ -100,7 +100,7 @@ after `column`. Its kind is that of the tag that does the same:
 | `else {`, `break;`, `continue;`, `return;` | `marker` |
 | the `}` that ends an `if`, `while`, … | `marker` with `is_close`: `true` and the name `if`, `while`, … |
 | `echo $a, 'b';`, `print $a;` | `method` with the name `echo` or `print`, and the values as arguments |
-| any other, such as `$a = 1;`, `f($a);`, `return $a;` | as the tag `{{$a = 1}}`, `{{f($a)}}`, `{{return $a}}` |
+| any other, such as `$a = 1;`, `f($a);`, `return $a;`, `break 2;` | as the tag `{{$a = 1}}`, `{{f($a)}}`, `{{return $a}}`, `{{break 2}}` |
 
 `tag` is the text of the statement as written, with its `;` or `{`. White space and comments between statements give no nodes.
 A [function file](parser.rs.md#function-files) has only such nodes, without the two markers.

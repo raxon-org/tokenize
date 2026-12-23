@@ -758,8 +758,13 @@ fn a_switch_in_a_code_block() {
         ("switch (3) { case 1: // :\n case /* 2: */ 3 : echo 'a'; default : ; }", "a"),
         // the values are read in order, and only as far as needed
         ("switch (1) { case 1: echo 'a'; break; case 1 / 0: echo 'b'; }", "a"),
-        // in loops: break ends the switch, continue goes on with the loop
-        ("foreach ([1, 2, 3] as $x) { switch ($x) { case 2: continue; default: echo $x; break; } echo ';'; }", "1;3;"),
+        // in loops: break and continue both end the switch, as in PHP
+        ("foreach ([1, 2, 3] as $x) { switch ($x) { case 2: continue; default: echo $x; break; } echo ';'; }", "1;;3;"),
+        ("switch (1) { case 1: echo 'a'; if (1) { continue; } echo 'b'; default: echo 'c'; } echo 'd';", "ad"),
+        ("foreach ([1, 2] as $x) { switch (1) { case 1: switch (2) { case 2: continue; } echo $x; } echo ';'; }", "1;2;"),
+        // a loop in a switch has its own
+        ("switch (1) { case 1: foreach ([1, 2, 3] as $x) { if ($x == 2) { continue; } echo $x; } echo 'a'; }", "13a"),
+        ("foreach ([1, 2, 3] as $x) { switch ($x) { case 1: echo 'a'; } if ($x == 2) { continue; } echo $x; }", "a13"),
         ("switch (1) { case 1: foreach ([1, 2, 3] as $x) { if ($x == 2) { break; } echo $x; } echo 'a'; }", "1a"),
         ("switch (1) { case 1: switch (2) { case 2: echo 'a'; break; } echo 'b'; break; case 3: echo 'c'; }", "ab"),
         ("switch (1) { case 1: if (1) { echo 'a'; break; } echo 'b'; }", "a"),
@@ -769,7 +774,7 @@ fn a_switch_in_a_code_block() {
     }
     for (code, want) in [
         (
-            "switch (1) { case 1: continue; }",
+            "switch (1) { case 1: } continue;",
             "can only be used inside while, for or foreach",
         ),
         (
@@ -955,5 +960,253 @@ fn a_cast_gives_an_argument_its_type() {
     ] {
         let e = run(src).unwrap_err();
         assert!(e.contains(want), "{src}: expected '{want}' in: {e}");
+    }
+}
+
+#[test]
+fn break_and_continue_with_a_number() {
+    all(&[
+        // in tags
+        ("{{foreach([1, 2, 3] as $a)}}{{foreach([1, 2, 3] as $b)}}{{if($b == 2)}}{{continue 2}}{{/if}}{{$a}}{{$b}} {{/foreach}}x{{/foreach}}", "11 21 31 "),
+        ("{{foreach([1, 2, 3] as $a)}}{{foreach([1, 2, 3] as $b)}}{{if($b == 2)}}{{break 2}}{{/if}}{{$a}}{{$b}} {{/foreach}}x{{/foreach}}y", "11 y"),
+        ("{{foreach([1, 2] as $a)}}{{$a}}{{break 1}}{{/foreach}}", "1"),
+        ("{{foreach([1, 2] as $a)}}{{$a}}{{break(1)}}{{/foreach}}{{while(1)}}{{break (1)}}{{/while}}", "1"),
+        // the step of a `for` and the condition of a `while` still run
+        ("{{for($i = 0; $i < 3; $i++)}}{{while(true)}}{{$i}}{{continue 2}}{{/while}}x{{/for}}{{$i}}", "0123"),
+        ("{{$i = 0}}{{while($i < 3)}}{{$i++}}{{for(;;)}}{{$i}}{{continue 2}}{{/for}}x{{/while}}", "123"),
+        // a switch counts as a level
+        ("{{code}}foreach ([1, 2, 3] as $x) { switch ($x) { case 2: continue 2; default: echo $x; } echo ';'; }{{/code}}", "1;3;"),
+        ("{{code}}foreach ([1, 2, 3] as $x) { switch ($x) { case 2: break 2; default: echo $x; } echo ';'; }{{/code}}", "1;"),
+        ("{{code}}foreach ([1, 2] as $x) { foreach ([1, 2] as $y) { switch (1) { case 1: echo $x; continue 3; } } echo 'n'; }{{/code}}", "12"),
+        ("{{code}}switch (1) { case 1: foreach ([1, 2] as $x) { echo $x; break 2; } echo 'n'; } echo 'z';{{/code}}", "1z"),
+        // the loop is made of tags, the statement is in a code block
+        ("{{foreach([1, 2, 3] as $a)}}{{code}}switch ($a) { case 2: continue 2; }{{/code}}{{$a}}{{/foreach}}", "13"),
+    ]);
+    let number = "takes a whole number from 1, as in ";
+    for (src, want) in [
+        (
+            "{{foreach([1] as $a)}}{{break 2}}{{/foreach}}",
+            "cannot break 2 levels: there are 1 around it (line 1)",
+        ),
+        (
+            "{{code}}\nwhile (1) { switch (1) { case 1:\ncontinue 3; } }{{/code}}",
+            "cannot continue 3 levels: there are 2 around it (line 3)",
+        ),
+        (
+            "{{while(1)}}{{break 9223372036854775807}}{{/while}}",
+            "cannot break 9223372036854775807 levels",
+        ),
+        (
+            "{{break 2}}",
+            "{{break}} can only be used inside while, for or foreach (line 1)",
+        ),
+        ("{{while(1)}}{{break 0}}{{/while}}", number),
+        ("{{while(1)}}{{break -1}}{{/while}}", number),
+        ("{{while(1)}}{{continue 1.5}}{{/while}}", number),
+        ("{{while(1)}}{{continue 1 + 1}}{{/while}}", number),
+        (
+            "{{while(1)}}{{break '1'}}{{/while}}",
+            "unexpected ''1'' after break",
+        ),
+        // a `;` is missing
+        (
+            "{{code}}while (1) { break\n$a = 1; }{{/code}}",
+            "unexpected '$a' after break; is a ';' missing before it?",
+        ),
+        (
+            "{{code}}while (1) { break\nf(1); }{{/code}}",
+            "unexpected 'f' after break; is a ';' missing before it?",
+        ),
+        (
+            "{{code}}switch (1) { case 1: break\ncase 2: echo 1; }{{/code}}",
+            "unexpected 'case' after break; is a ';' missing before it?",
+        ),
+    ] {
+        fails(src, want);
+    }
+}
+
+#[test]
+fn continue_in_a_switch_gives_a_warning() {
+    let mut i = Interpreter::new();
+    let mut warnings = |src: &str| {
+        i.run_source(src).unwrap_or_else(|e| panic!("{src}: {e}"));
+        i.warnings.clone()
+    };
+    // the texts are those of PHP
+    let one = "\"continue\" targeting switch is equivalent to \"break\"";
+    let two = "\"continue 2\" targeting switch is equivalent to \"break 2\"";
+    let hint = |n: u8| format!(". Did you mean to use \"continue {n}\"?");
+    for (code, want) in [
+        (
+            "switch (1) { case 1: continue; }",
+            vec![format!("{one} (line 1)")],
+        ),
+        // also when it is not reached, and once for each place, not for each round
+        (
+            "foreach ([1, 2] as $x) {\nswitch ($x) { case 1: continue;\ncase 3: continue 1; }}",
+            vec![
+                format!("{one}{} (line 2)", hint(2)),
+                format!("{one}{} (line 3)", hint(2)),
+            ],
+        ),
+        (
+            "foreach ([1] as $x) { switch (1) { case 1: foreach ([1] as $y) { continue 2; } } }",
+            vec![format!("{two}{} (line 1)", hint(3))],
+        ),
+        (
+            "switch (1) { case 1: foreach ([1] as $y) { continue 2; } }",
+            vec![format!("{two} (line 1)")],
+        ),
+        // for a loop, or `break`: no warning
+        (
+            "foreach ([1] as $x) { switch (1) { case 1: continue 2; case 2: break; } continue; }",
+            vec![],
+        ),
+        (
+            "switch (1) { case 1: foreach ([1] as $x) { continue; } }",
+            vec![],
+        ),
+    ] {
+        assert_eq!(
+            warnings(&format!("{{{{code}}}}{code}{{{{/code}}}}")),
+            want,
+            "{code}"
+        );
+    }
+
+    // from a function file and a file of `require`, once, and the program writes them to stderr
+    let dir = std::env::temp_dir().join(format!("raxon_warn_{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("Function")).unwrap();
+    let path = |name: &str| dir.join(name).to_string_lossy().to_string();
+    let code = "{{code}}\nswitch (1) { case 1: continue; }{{/code}}";
+    for (name, text) in [
+        (
+            "Function/f.rax",
+            "function(): int { switch (1) { case 1: continue; } return 5; }",
+        ),
+        ("part.rax", code),
+        (
+            "main.rax",
+            "{{foreach([1, 2] as $x)}}{{f()}}{{require('part.rax')}}{{/foreach}}",
+        ),
+        ("error.rax", "{{require('part.rax')}}{{1 / 0}}"),
+    ] {
+        std::fs::write(dir.join(name), text).unwrap();
+    }
+    let run = |name: &str| {
+        let o = std::process::Command::new(env!("CARGO_BIN_EXE_compile"))
+            .arg(path(name))
+            .output()
+            .unwrap();
+        (
+            o.status.code(),
+            String::from_utf8(o.stdout).unwrap(),
+            String::from_utf8(o.stderr).unwrap(),
+        )
+    };
+    let part = format!("warning: {}: {one} (line 2)\n", path("part.rax"));
+    let function = format!("warning: {}: {one} (line 1)\n", path("Function/f.rax"));
+    assert_eq!(
+        run("main.rax"),
+        (Some(0), "55".into(), format!("{function}{part}"))
+    );
+    assert_eq!(
+        run("error.rax"),
+        (
+            Some(1),
+            "".into(),
+            format!("{part}error: division by zero (line 1)\n")
+        )
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn break_and_continue_with_a_variable() {
+    // $break = 5 ends five loops: only the outer one goes on, as it is the sixth
+    let five = |statement: &str| {
+        format!(
+            "{{{{code}}}}$break = 5;
+            foreach ([1, 2] as $a) {{
+                foreach ([1, 2] as $b) {{
+                    for ($c = 1; $c < 3; $c++) {{
+                        while (true) {{
+                            foreach ([1, 2] as $d) {{
+                                foreach ([1, 2] as $e) {{
+                                    echo $a, $b, $c, $d, $e, ' ';
+                                    {statement}
+                                }}
+                                echo 'd';
+                            }}
+                            echo 'w';
+                        }}
+                        echo 'c';
+                    }}
+                    echo 'b';
+                }}
+                echo 'a ';
+            }}
+            echo 'end';{{{{/code}}}}"
+        )
+    };
+    for statement in [
+        "break $break;",
+        "break 5;",
+        "break ($break);",
+        "break($break);",
+    ] {
+        assert_eq!(run(&five(statement)), "11111 a 21111 a end", "{statement}");
+    }
+    // `continue` goes on with the next round of the fifth: $b
+    for statement in ["continue $break;", "continue 5;"] {
+        assert_eq!(
+            run(&five(statement)),
+            "11111 12111 a 21111 22111 a end",
+            "{statement}"
+        );
+    }
+    all(&[
+        // in tags, and with an item
+        ("{{$break = 2}}{{foreach([1, 2] as $a)}}{{foreach([1, 2] as $b)}}{{$a}}{{$b}}{{break $break}}{{/foreach}}x{{/foreach}}y", "11y"),
+        ("{{$n = ['up' => 2]}}{{foreach([1, 2] as $a)}}{{foreach([1, 2] as $b)}}{{$a}}{{$b}} {{continue $n['up']}}{{/foreach}}x{{/foreach}}", "11 21 "),
+        ("{{$n.up = 2}}{{while(1)}}{{while(1)}}{{break $n.up}}{{/while}}x{{/while}}y", "y"),
+        // read when it runs, so it can be another number each time
+        ("{{code}}foreach ([1, 2, 3] as $n) { foreach ([1, 2] as $x) { echo $n, $x, ' '; if ($n < 3) { break $n; } } echo 'n '; }{{/code}}", "11 n 21 "),
+        ("{{code}}$n = 2; foreach ([1, 2, 3] as $x) { switch ($x) { case 2: continue $n; default: echo $x; } echo ';'; }{{/code}}", "1;3;"),
+        // not reached, so not looked at
+        ("{{while(1)}}{{if(0)}}{{break $nothing}}{{/if}}x{{break}}{{/while}}", "x"),
+    ]);
+    for (src, want) in [
+        (
+            "{{$break = 5}}\n{{while(1)}}{{while(1)}}\n{{break $break}}{{/while}}{{/while}}",
+            "cannot break 5 levels: there are 2 around it (line 3)",
+        ),
+        (
+            "{{$n = 0}}{{while(1)}}{{break $n}}{{/while}}",
+            "break takes a whole number from 1, not 0 (line 1)",
+        ),
+        (
+            "{{$n = -1}}{{while(1)}}{{continue $n}}{{/while}}",
+            "continue takes a whole number from 1, not -1",
+        ),
+        (
+            "{{$n = '1'}}{{while(1)}}{{break $n}}{{/while}}",
+            "break takes a whole number from 1, not string",
+        ),
+        (
+            "{{while(1)}}{{break $n}}{{/while}}",
+            "break takes a whole number from 1, not null",
+        ),
+        (
+            "{{$n = 1}}{{break $n}}",
+            "{{break}} can only be used inside while, for or foreach",
+        ),
+        (
+            "{{$n = 1}}{{while(1)}}{{break $n + 1}}{{/while}}",
+            "unexpected '$n' after break",
+        ),
+    ] {
+        fails(src, want);
     }
 }

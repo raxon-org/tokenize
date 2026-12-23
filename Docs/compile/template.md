@@ -148,6 +148,10 @@ the **one value** before it.
 - The key of `foreach` is an int when it is a whole number, as in PHP: also in an array with other keys.
 - `foreach` works on the list as it was at the start. Null gives no rounds; a number or a text is an error.
 - Each part of `for` can be left out.
+- `{{break 2}}` ends two loops at once, and `{{continue 2}}` goes on with the next round of the second loop around it. Any whole number from 1
+  works, up to the number of loops around the tag. A [`switch`](#switch) counts as one too.
+- The number may be in a variable, which PHP doesn't allow: with `{{$break = 5}}`, `{{break $break}}` ends five loops. An item works too, as in
+  `{{continue $n['up']}}`, but no other expression. It must be an int, and not more than the number of loops, when the tag is run.
 - `{{return}}` outside a function stops the template; what it already printed stays.
 
 ## Blocks of your own
@@ -230,12 +234,15 @@ switch ($size) {
 - As in PHP, it runs from the first `case` that is equal (as with `==`) up to a `break`. Without a `break` it goes on into the next `case`.
 - `default` is used when no `case` is equal. It may be in any place, once.
 - The value of a `case` can be any expression. A modifier with arguments must be in parentheses there: `case ($a|>name:1):`.
-- `continue` goes on with the next round of the loop around the `switch`. In PHP it only ends the `switch`, with a warning.
+- `continue` does the same as `break`, as in PHP: it ends the `switch`, not the round of a loop around it. That is probably a mistake, so it gives
+  a [warning](main.rs.md#warnings). `continue 2` goes on with the next round of the loop around the `switch`, and `break 2` ends that loop.
 - There is no `switch` tag: it only works in a code block.
 
 ```rax
 {{code}}switch (2) { case 1: echo 'a'; case 2: echo 'b'; case 3: echo 'c'; break; default: echo 'd'; }{{/code}}   → bc
 {{code}}switch (true) { case 5 < 3: echo 'less'; break; case 5 > 3: echo 'more'; break; }{{/code}}                → more
+{{code}}foreach ([1, 2, 3] as $x) { switch ($x) { case 2: continue 2; default: echo $x; } echo ';'; }{{/code}}   → 1;3;
+{{code}}foreach ([1, 2, 3] as $x) { switch ($x) { case 2: break 2; default: echo $x; } echo ';'; }{{/code}}      → 1;
 ```
 
 ## Text as it is

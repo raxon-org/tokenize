@@ -8,7 +8,7 @@ use raxon_tokenize::expr::{
 };
 use raxon_tokenize::parser::is_function_file;
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -435,8 +435,16 @@ pub enum Node {
         value: String,
         body: Vec<Node>,
     },
-    Break,
-    Continue,
+    /// How many loops and `switch` it ends; `continue` goes on with the last of them.
+    Break(usize),
+    Continue(usize),
+    /// The same with a variable for the number; `around` is the highest it may be.
+    JumpBy {
+        line: usize,
+        is_break: bool,
+        levels: Expr,
+        around: usize,
+    },
     Function {
         line: usize,
         def: Arc<FuncDef>,
@@ -622,6 +630,7 @@ fn node_line(n: &Node) -> Option<usize> {
         | Node::Return { line, .. }
         | Node::If { line, .. }
         | Node::Switch { line, .. }
+        | Node::JumpBy { line, .. }
         | Node::While { line, .. }
         | Node::For { line, .. }
         | Node::Foreach { line, .. }
@@ -658,6 +667,8 @@ enum Kind {
         value: Option<Vec<Value>>,
     },
     Expr(Vec<Value>),
+    /// `break` or `continue`, and the tokens after it.
+    Jump(String, Vec<Value>),
     /// `echo` and `print` in a code block: the values to print.
     Echo(Vec<Vec<Value>>),
     /// A call or another value on its own in a code block, which prints nothing.
@@ -668,6 +679,25 @@ enum Kind {
     Case(Vec<Vec<Value>>),
     Default,
     EndSwitch,
+}
+
+/// `break` and `continue`, also with a number after it, with or without parentheses.
+fn jump_kind(kind: Kind) -> Kind {
+    let is_jump = |name: &str| matches!(name, "break" | "continue");
+    match kind {
+        Kind::Marker(name, false) if is_jump(&name) => Kind::Jump(name, vec![]),
+        Kind::Method(name, mut args) if is_jump(&name) && args.len() == 1 => {
+            Kind::Jump(name, args.remove(0))
+        }
+        Kind::Expr(toks)
+            if ["break", "continue"]
+                .iter()
+                .any(|w| starts_with_word(&toks, w)) =>
+        {
+            Kind::Jump(sval(&toks[0]).to_string(), toks[1..].to_vec())
+        }
+        other => other,
+    }
 }
 
 /// What a statement of a code block is: as its tag, but only `echo` and `print` print.
@@ -689,11 +719,26 @@ fn code_kind(kind: Kind) -> Kind {
     }
 }
 
+/// The number after `break` or `continue`, when there are that many loops and `switch` around it.
+fn jump_levels(name: &str, levels: i64, around: usize) -> Result<usize, String> {
+    match usize::try_from(levels) {
+        Ok(n) if n > 0 && n <= around => Ok(n),
+        Ok(n) if n > around => Err(format!(
+            "cannot {name} {levels} levels: there are {around} around it"
+        )),
+        _ => Err(format!("{name} takes a whole number from 1, not {levels}")),
+    }
+}
+
 /// Whether the tokens start with the word `return`.
 fn is_return(toks: &[Value]) -> bool {
+    starts_with_word(toks, "return")
+}
+
+fn starts_with_word(toks: &[Value], word: &str) -> bool {
     toks.first().is_some_and(|t| {
         ty(t) == "string"
-            && sval(t) == "return"
+            && sval(t) == word
             && t.get_path(&["is_raw"]).and_then(|x| x.as_bool()) == Some(true)
     })
 }
@@ -830,6 +875,7 @@ fn items_from_json(root: &Value) -> Result<Vec<Item>, String> {
                 return Err(format!("line {line}: unknown node"));
             };
             let is_code = n.get_path(&["is_code"]).and_then(|x| x.as_bool()) == Some(true);
+            let kind = jump_kind(kind);
             let kind = if is_code { code_kind(kind) } else { kind };
             let tag = n.get_path(&["tag"]).and_then(|t| t.as_str()).unwrap_or("");
             let runaway = raxon_tokenize::parser::runaway_quote_in(tag);
@@ -856,14 +902,13 @@ enum Term {
     End(String),
 }
 
-/// `loops` counts the loops around the tag being read, so `{{break}}` and `{{continue}}` outside one are an error, and
-/// `switches` those `switch` that only `break` can end.
+/// `around` has the loops and `switch` around the tag being read, for `break` and `continue`; `true` is a `switch`.
 struct Builder {
     items: Vec<Item>,
     i: usize,
     blocks: Blocks,
-    loops: usize,
-    switches: usize,
+    around: Vec<bool>,
+    warnings: Vec<String>,
 }
 
 impl Builder {
@@ -896,14 +941,6 @@ impl Builder {
                 Kind::Marker(name, true) => return Ok((nodes, Term::End(name))),
                 Kind::Marker(name, false) => match name.as_str() {
                     "else" => return Ok((nodes, Term::Else)),
-                    "break" if self.switches > 0 => nodes.push(Node::Break),
-                    "break" | "continue" if self.loops == 0 => {
-                        return Err(at(format!(
-                            "{{{{{name}}}}} can only be used inside while, for or foreach"
-                        )));
-                    }
-                    "break" => nodes.push(Node::Break),
-                    "continue" => nodes.push(Node::Continue),
                     "return" => nodes.push(Node::Return { line, e: None }),
                     // `{{literal}} ... {{/literal}}`: the compiler made its contents text, which prints as written.
                     // `{{code}} ... {{/code}}`: it made a node of every statement
@@ -914,6 +951,9 @@ impl Builder {
                     }
                     _ => {}
                 },
+                Kind::Jump(name, toks) => {
+                    nodes.push(self.jump(&name, &toks, line).map_err(at)?);
+                }
                 Kind::Function(args, returns) => {
                     let mut params = vec![];
                     for a in &args {
@@ -948,11 +988,9 @@ impl Builder {
                     let returns = Type::returned(&returns).map_err(at)?;
                     let (body, t) = {
                         // a loop around the function file's tag does not surround its body
-                        let outer = std::mem::take(&mut self.loops);
-                        let switches = std::mem::take(&mut self.switches);
+                        let outer = std::mem::take(&mut self.around);
                         let r = self.block();
-                        self.loops = outer;
-                        self.switches = switches;
+                        self.around = outer;
                         r?
                     };
                     expect_end(t, "function", line)?;
@@ -1165,15 +1203,84 @@ impl Builder {
 
     /// The body of a `while`, `for` or `foreach`, where `{{break}}` and `{{continue}}` may be used.
     fn loop_body(&mut self) -> Result<(Vec<Node>, Term), String> {
-        self.loops += 1;
+        self.around.push(false);
         let r = self.block();
-        self.loops -= 1;
+        self.around.pop();
         r
+    }
+
+    /// `break` or `continue`, with how many loops and `switch` it ends: 1 when `toks` is empty.
+    fn jump(&mut self, name: &str, toks: &[Value], line: usize) -> Result<Node, String> {
+        if self.around.is_empty() {
+            return Err(format!(
+                "{{{{{name}}}}} can only be used inside while, for or foreach"
+            ));
+        }
+        let number = match toks {
+            [open, n @ .., close] if is_sym(open, "(") && is_sym(close, ")") => n,
+            _ => toks,
+        };
+        // the number in a variable, or in an item of one: known when it runs
+        if number.first().is_some_and(|t| ty(t) == "variable") {
+            if let Ok(levels @ (Expr::Var(_) | Expr::Item(..))) = parse_expr(number) {
+                return Ok(Node::JumpBy {
+                    line,
+                    is_break: name == "break",
+                    levels,
+                    around: self.around.len(),
+                });
+            }
+        }
+        // a statement without its `;`
+        if let Some(t) = toks
+            .first()
+            .filter(|t| matches!(ty(t), "string" | "variable" | "method"))
+        {
+            let text = match ty(t) {
+                "method" => t
+                    .get_path(&["method", "name"])
+                    .and_then(|n| n.as_str())
+                    .unwrap_or(""),
+                _ => sval(t),
+            };
+            return Err(format!("unexpected '{text}' after {name}"));
+        }
+        let levels = match number {
+            [] => Some(1),
+            [n] if ty(n) == "int" => n
+                .get_path(&["value"])
+                .and_then(|n| n.as_i64())
+                .filter(|n| *n > 0),
+            _ => None,
+        }
+        .ok_or_else(|| format!("{name} takes a whole number from 1, as in {name} 2"))?;
+        let levels = jump_levels(name, levels, self.around.len())?;
+        let target = self.around.len() - levels;
+        if name == "break" {
+            return Ok(Node::Break(levels));
+        }
+        // the warnings of PHP
+        if self.around[target] {
+            let n = if levels == 1 {
+                String::new()
+            } else {
+                format!(" {levels}")
+            };
+            let hint = if target > 0 {
+                format!(". Did you mean to use \"continue {}\"?", levels + 1)
+            } else {
+                String::new()
+            };
+            self.warnings.push(format!(
+                "\"continue{n}\" targeting switch is equivalent to \"break{n}\"{hint} (line {line})"
+            ));
+        }
+        Ok(Node::Continue(levels))
     }
 
     /// The parts of a `switch` up to its end.
     fn parse_switch(&mut self, line: usize, value: Expr) -> Result<Node, String> {
-        self.switches += 1;
+        self.around.push(true);
         let (before, mut t) = self.block()?;
         if !before.is_empty() {
             return Err(format!(
@@ -1186,7 +1293,7 @@ impl Builder {
             cases.push((case, body));
             t = next;
         }
-        self.switches -= 1;
+        self.around.pop();
         expect_end(t, "switch", line)?;
         Ok(Node::Switch { line, value, cases })
     }
@@ -1322,7 +1429,7 @@ fn return_value(args: &[Vec<Value>], rest: &[Value]) -> Result<Vec<Value>, Strin
 /// Tags that print nothing themselves: control flow, assignments, `return`, `require`, block markers.
 fn is_silent(k: &Kind, blocks: &Blocks) -> bool {
     match k {
-        Kind::Marker(..) | Kind::Function(..) | Kind::Comment => true,
+        Kind::Marker(..) | Kind::Function(..) | Kind::Comment | Kind::Jump(..) => true,
         Kind::Method(n, _) => {
             matches!(
                 n.as_str(),
@@ -1375,6 +1482,15 @@ fn strip_standalone(items: Vec<Item>, blocks: &Blocks) -> Vec<Item> {
 /// `declared` maps block name -> function name (from the `block` config entry). When `None`, every
 /// call that has a matching closing tag (`{{name(...)}} ... {{/name}}`) is a block calling `name`.
 pub fn build(root: &Value, declared: Option<&Blocks>) -> Result<Vec<Node>, String> {
+    build_with(root, declared, &mut vec![])
+}
+
+/// `build`, which also adds what is allowed but probably a mistake to `warnings`.
+fn build_with(
+    root: &Value,
+    declared: Option<&Blocks>,
+    warnings: &mut Vec<String>,
+) -> Result<Vec<Node>, String> {
     let items = items_from_json(root)?;
     let blocks: Blocks = match declared {
         Some(d) => d.clone(),
@@ -1391,10 +1507,12 @@ pub fn build(root: &Value, declared: Option<&Blocks>) -> Result<Vec<Node>, Strin
         items,
         i: 0,
         blocks,
-        loops: 0,
-        switches: 0,
+        around: vec![],
+        warnings: vec![],
     };
-    let (nodes, t) = b.block()?;
+    let r = b.block();
+    warnings.append(&mut b.warnings);
+    let (nodes, t) = r?;
     // the tag that ended it
     let line = b.i.checked_sub(1).map_or(1, |i| b.items[i].line);
     match t {
@@ -2027,8 +2145,20 @@ fn binop(op: &str, a: &Value, b: &Value) -> Result<Value, String> {
 enum Flow {
     Next,
     Return(Value),
-    Break,
-    Continue,
+    /// The loops and `switch` still to end.
+    Break(usize),
+    Continue(usize),
+}
+
+impl Flow {
+    /// What is left of it after the loop or `switch` it came out of.
+    fn outward(self) -> Flow {
+        match self {
+            Flow::Break(n) => Flow::Break(n - 1),
+            Flow::Continue(n) => Flow::Continue(n - 1),
+            f => f,
+        }
+    }
 }
 
 /// Deepest nesting of function calls and `require`s.
@@ -2068,8 +2198,11 @@ pub struct Interpreter {
     pub function_dirs: Vec<PathBuf>,
     /// Directory `require()` paths are relative to; set by `run_file`.
     pub base_dir: PathBuf,
-    depth_limit: usize, // effective call depth of the current run (field or config)
-    steps_limit: u64,   // effective step limit of the current run (field or config)
+    /// What the last run found that is allowed but probably a mistake, such as `continue` in a `switch`: once for every place.
+    pub warnings: Vec<String>,
+    warned: HashSet<PathBuf>, // the files whose warnings are in `warnings`
+    depth_limit: usize,       // effective call depth of the current run (field or config)
+    steps_limit: u64,         // effective step limit of the current run (field or config)
     scopes: Vec<Data>,
     out: Vec<String>,
     funcs: HashMap<String, Arc<FuncDef>>,
@@ -2099,6 +2232,8 @@ impl Interpreter {
             config: Data::new(),
             function_dirs: vec![],
             base_dir: PathBuf::from("."),
+            warnings: vec![],
+            warned: HashSet::new(),
             scopes: vec![Data::new()],
             out: vec![],
             funcs: HashMap::new(),
@@ -2122,6 +2257,8 @@ impl Interpreter {
         &mut self,
         f: impl FnOnce(&mut Self) -> Result<R, String> + Send,
     ) -> Result<R, String> {
+        self.warnings.clear();
+        self.warned.clear();
         let l = self.limits()?;
         // functions are loaded once per run: the next run may have another directory, other dirs or edited files
         self.funcs.clear();
@@ -2230,7 +2367,7 @@ impl Interpreter {
                 me.base_dir = parent.to_path_buf();
             }
             let blocks = me.declared_blocks()?;
-            let nodes = load_nodes(&path, blocks.as_ref())?;
+            let nodes = me.load(&path, blocks.as_ref(), load_nodes)?;
             me.run_nodes(&nodes)
         })
     }
@@ -2238,7 +2375,7 @@ impl Interpreter {
     pub fn run_source(&mut self, src: &str) -> Result<String, String> {
         self.on_big_stack(|me| {
             let blocks = me.declared_blocks()?;
-            let nodes = build(&compile(src)?, blocks.as_ref())?;
+            let nodes = build_with(&compile(src)?, blocks.as_ref(), &mut me.warnings)?;
             me.run_nodes(&nodes)
         })
     }
@@ -2247,7 +2384,7 @@ impl Interpreter {
     pub fn run_value(&mut self, compiled: &Value) -> Result<String, String> {
         self.on_big_stack(|me| {
             let blocks = me.declared_blocks()?;
-            let nodes = build(compiled, blocks.as_ref())?;
+            let nodes = build_with(compiled, blocks.as_ref(), &mut me.warnings)?;
             me.run_nodes(&nodes)
         })
     }
@@ -2541,13 +2678,12 @@ impl Interpreter {
                     }
                 }
                 let found = found.or_else(|| cases.iter().position(|(case, _)| case.is_none()));
-                // from there on through all that follow, until a `break`
+                // from there on through all that follow, until a `break` or, the same here as in PHP, a `continue`
                 for (_, body) in found.map_or(&[][..], |i| &cases[i..]) {
                     match self.exec_block(body)? {
                         Flow::Next => {}
-                        Flow::Break => break,
-                        // `continue` is for the loop around it
-                        f => return Ok(f),
+                        Flow::Break(1) | Flow::Continue(1) => break,
+                        f => return Ok(f.outward()),
                     }
                 }
             }
@@ -2579,9 +2715,9 @@ impl Interpreter {
                         scope.set(key, k);
                     }
                     match self.exec_block(body)? {
-                        Flow::Return(v) => return Ok(Flow::Return(v)),
-                        Flow::Break => break,
-                        _ => {}
+                        Flow::Next | Flow::Continue(1) => {}
+                        Flow::Break(1) => break,
+                        f => return Ok(f.outward()),
                     }
                 }
             }
@@ -2607,9 +2743,9 @@ impl Interpreter {
                         }
                     }
                     match self.exec_block(body)? {
-                        Flow::Return(v) => return Ok(Flow::Return(v)),
-                        Flow::Break => break,
-                        _ => {}
+                        Flow::Next | Flow::Continue(1) => {}
+                        Flow::Break(1) => break,
+                        f => return Ok(f.outward()),
                     }
                     if let Some(s) = step {
                         self.exec_inner(s)?;
@@ -2626,13 +2762,35 @@ impl Interpreter {
                     break;
                 }
                 match self.exec_block(body)? {
-                    Flow::Return(v) => return Ok(Flow::Return(v)),
-                    Flow::Break => break,
-                    _ => {}
+                    Flow::Next | Flow::Continue(1) => {}
+                    Flow::Break(1) => break,
+                    f => return Ok(f.outward()),
                 }
             },
-            Node::Break => return Ok(Flow::Break),
-            Node::Continue => return Ok(Flow::Continue),
+            Node::Break(n) => return Ok(Flow::Break(*n)),
+            Node::Continue(n) => return Ok(Flow::Continue(*n)),
+            Node::JumpBy {
+                is_break,
+                levels,
+                around,
+                ..
+            } => {
+                let name = if *is_break { "break" } else { "continue" };
+                let levels = match self.eval(levels)? {
+                    Value::Int(n) => jump_levels(name, n, *around)?,
+                    v => {
+                        return Err(format!(
+                            "{name} takes a whole number from 1, not {}",
+                            type_name(&v)
+                        ))
+                    }
+                };
+                return Ok(if *is_break {
+                    Flow::Break(levels)
+                } else {
+                    Flow::Continue(levels)
+                });
+            }
             Node::Function { .. } => {
                 return Err("function() can only be used in its own function file".into())
             }
@@ -2830,7 +2988,7 @@ impl Interpreter {
                     self.base_dir.join(&p)
                 };
                 let blocks = self.declared_blocks()?;
-                let nodes = load_nodes(&path, blocks.as_ref())?;
+                let nodes = self.load(&path, blocks.as_ref(), load_nodes)?;
                 if self.depth >= self.depth_limit {
                     return Err("recursion limit exceeded".into());
                 }
@@ -2853,6 +3011,23 @@ impl Interpreter {
         }
     }
 
+    /// Reads a file with `read`. Its warnings count once, also when it is read again.
+    fn load(
+        &mut self,
+        path: &Path,
+        blocks: Option<&Blocks>,
+        read: fn(&Path, Option<&Blocks>, &mut Vec<String>) -> Result<Vec<Node>, String>,
+    ) -> Result<Vec<Node>, String> {
+        let mut warnings = vec![];
+        let nodes = read(path, blocks, &mut warnings);
+        if !warnings.is_empty() && self.warned.insert(path.to_path_buf()) {
+            let file = path.display();
+            self.warnings
+                .extend(warnings.iter().map(|w| format!("{file}: {w}")));
+        }
+        nodes
+    }
+
     fn load_function(&mut self, name: &str) -> Result<Arc<FuncDef>, String> {
         if let Some(f) = self.funcs.get(name) {
             return Ok(f.clone());
@@ -2865,7 +3040,8 @@ impl Interpreter {
                 continue;
             }
             let blocks = self.declared_blocks()?;
-            let nodes = load_function_nodes(&path, blocks.as_ref())
+            let nodes = self
+                .load(&path, blocks.as_ref(), load_function_nodes)
                 .map_err(|e| format!("{}: {e}", path.display()))?;
             let mut found: Option<Arc<FuncDef>> = None;
             for n in nodes {
@@ -3075,7 +3251,11 @@ fn kind(v: &Value) -> &'static str {
     }
 }
 
-fn load_nodes(path: &Path, blocks: Option<&Blocks>) -> Result<Vec<Node>, String> {
+fn load_nodes(
+    path: &Path,
+    blocks: Option<&Blocks>,
+    warnings: &mut Vec<String>,
+) -> Result<Vec<Node>, String> {
     let src = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let compiled = if path.extension().map_or(false, |e| e == "json") {
         json::parse(&src)?
@@ -3084,13 +3264,17 @@ fn load_nodes(path: &Path, blocks: Option<&Blocks>) -> Result<Vec<Node>, String>
     } else {
         compile(&src)?
     };
-    build(&compiled, blocks)
+    build_with(&compiled, blocks, warnings)
 }
 
 /// The nodes of a function file, whatever the name of its folder is.
-fn load_function_nodes(path: &Path, blocks: Option<&Blocks>) -> Result<Vec<Node>, String> {
+fn load_function_nodes(
+    path: &Path,
+    blocks: Option<&Blocks>,
+    warnings: &mut Vec<String>,
+) -> Result<Vec<Node>, String> {
     let src = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-    build(&compile_function_here(&src)?, blocks)
+    build_with(&compile_function_here(&src)?, blocks, warnings)
 }
 
 /// Appends `(in name())` to an error. Only the innermost `MAX_FRAMES` frames are listed, so a recursion

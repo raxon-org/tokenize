@@ -128,6 +128,18 @@ compile page.json page.html
 | `2` | No input file was given. The usage text is printed on stderr. |
 | `141` | stdout was closed by the reader (broken pipe). |
 
+## Warnings
+
+A warning goes to stderr. The template still runs, and the output and the exit code stay the same. There is one kind, with the text of PHP:
+
+```
+warning: page.rax: "continue" targeting switch is equivalent to "break". Did you mean to use "continue 2"? (line 5)
+```
+
+It is given for a `continue` that ends a [`switch`](template.md#switch), once for every place where it is written, also when that is never
+reached. A function file, or a file of `require`, is only checked when it is used.
+With the number in a variable, as in `continue $n`, there is no warning. Write `break` or `continue 2` to be rid of it.
+
 ## Error messages
 
 Command line errors (exit code 1, each starting with `error: `):
@@ -170,21 +182,22 @@ A mistake in a data file is listed in [json.rs.md](json.rs.md#errors). Errors in
 |---|---|---|
 | `parse_scalar(text)` | 7 | The value of a `-set`. |
 | `die(msg)` | 16 | Prints `error: <msg>` on stderr and exits with code 1. |
+| `warn(warnings)` | 34 | Writes each warning to stderr. |
 | `emit(text)` | 23 | Writes to stdout; exits with 141 on a broken pipe. |
-| `USAGE` | 33 | The usage text. |
-| `MAX_FILES` | 42 | 1024: the most values `-input`, `-output` and `-data` can take. |
-| `MAX_MANY` | 44 | 20000: the same for `-functions` and `-set`, unless an option raises it. |
-| `MAX_MANY_LIMIT` | 46 | 1000000: the highest number those two options accept. |
-| `struct Files` | 49 | Collects the values of one option and remembers which form was used. |
-| `Files::check_max()` | 88 | Errors when there are too many. |
-| `Files::take(arg)` | 98 | Takes the argument if it is `-name=…` or `-name[]=…`. |
-| `Files::add(value, is_array)` | 126 | Adds one value; enforces "once" for `=` and "no mixing". |
-| `max_arg(…)` | 150 | Reads the number of a `-limit.…=` option. |
-| `assign(...)` | 164 | Puts the plain arguments into input, then output. |
-| `full_path(p)` | 183 | The absolute path, also for a file that doesn't exist yet. Used to compare paths. |
-| `check_overwrites(...)` | 200 | Output must not be an input or data file; no output twice. |
-| `check_counts(...)` | 229 | No outputs, or exactly one per input. |
-| `struct RunOptions` | 241 | Everything needed to make an interpreter. |
-| `RunOptions::interpreter(n)` | 252 | A new interpreter for input `n`. |
-| `run(args)` | 272 | The whole command: read options, check, run each input, write. |
-| `main()` | 425 | Reads the arguments (as UTF-8) and calls `run`. |
+| `USAGE` | 44 | The usage text. |
+| `MAX_FILES` | 53 | 1024: the most values `-input`, `-output` and `-data` can take. |
+| `MAX_MANY` | 55 | 20000: the same for `-functions` and `-set`, unless an option raises it. |
+| `MAX_MANY_LIMIT` | 57 | 1000000: the highest number those two options accept. |
+| `struct Files` | 60 | Collects the values of one option and remembers which form was used. |
+| `Files::check_max()` | 99 | Errors when there are too many. |
+| `Files::take(arg)` | 109 | Takes the argument if it is `-name=…` or `-name[]=…`. |
+| `Files::add(value, is_array)` | 137 | Adds one value; enforces "once" for `=` and "no mixing". |
+| `max_arg(…)` | 161 | Reads the number of a `-limit.…=` option. |
+| `assign(...)` | 175 | Puts the plain arguments into input, then output. |
+| `full_path(p)` | 194 | The absolute path, also for a file that doesn't exist yet. Used to compare paths. |
+| `check_overwrites(...)` | 211 | Output must not be an input or data file; no output twice. |
+| `check_counts(...)` | 240 | No outputs, or exactly one per input. |
+| `struct RunOptions` | 252 | Everything needed to make an interpreter. |
+| `RunOptions::interpreter(n)` | 263 | A new interpreter for input `n`. |
+| `run(args)` | 283 | The whole command: read options, check, run each input, write. |
+| `main()` | 439 | Reads the arguments (as UTF-8) and calls `run`. |

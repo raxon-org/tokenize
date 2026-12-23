@@ -45,18 +45,19 @@ command line options) win from both.
 
 | Method | Line | Description |
 |---|---|---|
-| `Interpreter::new()` | 2087 | An interpreter with the defaults. |
-| `set(name, value)` | 2111 | Sets a variable of the template. Dots separate keys. |
-| `get(name)` | 2114 | Reads a variable, also after a run. |
-| `run_file(path)` | 2226 | Runs a template, or a compiled `.json` file. Sets `base_dir` to its folder. |
-| `run_source(text)` | 2238 | Runs a template from a string. |
-| `run_value(value)` | 2247 | Runs what `raxon_compile::compile` gave, or compiled JSON that was read. |
+| `Interpreter::new()` | 2220 | An interpreter with the defaults. |
+| `set(name, value)` | 2246 | Sets a variable of the template. Dots separate keys. |
+| `get(name)` | 2249 | Reads a variable, also after a run. |
+| `run_file(path)` | 2363 | Runs a template, or a compiled `.json` file. Sets `base_dir` to its folder. |
+| `run_source(text)` | 2375 | Runs a template from a string. |
+| `run_value(value)` | 2384 | Runs what `raxon_compile::compile` gave, or compiled JSON that was read. |
 
 | Field | Holds |
 |---|---|
 | `config` | What `config('…')` reads, with the entries `limit` and `block`. |
 | `function_dirs` | The folders with function files. |
 | `base_dir` | The folder `require` starts from, and whose `Function` folder is searched last. `.` until `run_file` sets it. |
+| `warnings` | After a run: its [warnings](main.rs.md#warnings), without the `warning: `. |
 | `max_depth`, `max_expr_depth`, `max_steps`, `max_string_size`, `stack_size` | The limits. |
 | `call_depth_override`, `string_size_override`, `stack_size_override` | Limits that win from the configuration. |
 
@@ -68,17 +69,17 @@ An interpreter can be used again, also after an error. The variables stay; funct
 |---|---|---|
 | `enum Expr` | 18 | An expression: a value, variable, call, item, array, operator, cast or choice. |
 | `enum Node` | 368 | A step of the program: text, output, assignment, block, loop, … |
-| `struct FuncDef` | 609 | A function from a file: parameters, return type and contents. |
-| `struct Param` | 602 | One parameter: name, type and default. |
-| `struct Type` | 448 | The type of an argument, or the one after the parentheses. |
-| `type Blocks` | 848 | The names in the `block` configuration. |
-| `build(root, declared)` | 1377 | Compiled JSON → program tree. |
-| `arith(op, a, b)` | 1555 | One calculation. |
-| `display(value)` | 1477 | The text of a value, as printed. |
-| `parse_number(text)`, `numeric_string(text)` | 1519, 1686 | A number from text; the second allows white space around it. |
-| `parse_size(text)`, `parse_string_size(text)` | 3146, 3154 | A size such as `32M` in bytes. |
-| `MAX_DEPTH`, `STACK_SIZE`, `MAX_STEPS`, `MAX_STRING_SIZE` | 2035, 2040, 2046, 1427 | The defaults. |
-| `MIN_STACK_SIZE`, `MIN_STRING_SIZE`, `MAX_LIMIT` | 3143, 3151, 3205 | The smallest sizes, and the highest call and expression depth. |
+| `struct FuncDef` | 617 | A function from a file: parameters, return type and contents. |
+| `struct Param` | 610 | One parameter: name, type and default. |
+| `struct Type` | 456 | The type of an argument, or the one after the parentheses. |
+| `type Blocks` | 894 | The names in the `block` configuration. |
+| `build(root, declared)` | 1484 | Compiled JSON → program tree. |
+| `arith(op, a, b)` | 1673 | One calculation. |
+| `display(value)` | 1595 | The text of a value, as printed. |
+| `parse_number(text)`, `numeric_string(text)` | 1637, 1804 | A number from text; the second allows white space around it. |
+| `parse_size(text)`, `parse_string_size(text)` | 3330, 3338 | A size such as `32M` in bytes. |
+| `MAX_DEPTH`, `STACK_SIZE`, `MAX_STEPS`, `MAX_STRING_SIZE` | 2165, 2170, 2176, 1545 | The defaults. |
+| `MIN_STACK_SIZE`, `MIN_STRING_SIZE`, `MAX_LIMIT` | 3327, 3335, 3389 | The smallest sizes, and the highest call and expression depth. |
 
 ## Internal functions
 
@@ -86,24 +87,26 @@ An interpreter can be used again, also after an error. The variables stay; funct
 |---|---|---|
 | `P::ternary`, `bin`, `unary`, `power`, `primary`, `value` | 125, 145, 163, 201, 231, 263 | Reading an expression, from the weakest operator to a single value. `primary` adds the brackets and modifiers after a value. |
 | `parse_key`, `parse_array` | 306, 319 | The key in `[ ]`, and an array. |
-| `items_from_json`, `place`, `strip_standalone` | 722, 706, 1342 | See [building](#building). |
-| `code_kind`, `is_return` | 674, 693 | What a statement of a [code block](template.md#code-blocks) is: as its tag, but only `echo` and `print` print. |
-| `Builder::block`, `parse_if`, `parse_switch`, `loop_body` | 870, 1195, 1175, 1167 | Nesting the blocks. |
-| `stmt` | 1226 | The first and last part of a `for`. |
-| `binop`, `concat`, `cast_value`, `whole` | 1993, 1491, 1955, 1542 | Operators and casts. |
-| `compare`, `loose_eq` | 1709, 1884 | The order of values and `==`, as in PHP 8, without recursion. |
-| `on_big_stack`, `with_stack`, `limits` | 2121, 3117, 2140 | The thread and its limits. |
-| `declared_blocks` | 2267 | Reads the `block` configuration. |
-| `exec_block`, `exec`, `exec_inner`, `eval` | 2310, 2320, 2332, 2653 | Running. |
-| `call_with` | 2766 | Calls a function; the built-in ones are in here. |
-| `load_function`, `invoke` | 2856, 2894 | Finds and reads a function file, and calls it. |
-| `Type::parse`, `accept` | 474, 547 | Reads a type, and tests a value. |
-| `Type::returned`, `check`, `printed` | 460, 560, 566 | Reads the return type, and checks the value of a call: from `return`, or the printed text. |
-| `key_value` | 2958 | The key that `foreach` gives. |
-| `key_path`, `element_path`, `item`, `element`, `append` | 2966, 2645, 2981, 3006, 3039 | Reading and writing items in brackets. |
-| `load_nodes` | 3078 | Reads a template or compiled JSON from a file. A `.rax` file in a folder named `Function` is read as code. |
-| `load_function_nodes` | 3091 | Reads a function file, from any folder. |
-| `add_frame` | 3098 | Adds `(in name())` to an error. |
+| `items_from_json`, `place`, `strip_standalone` | 767, 751, 1449 | See [building](#building). |
+| `jump_kind`, `jump_levels`, `jump` | 685, 723, 1213 | Reads `break` and `continue` with their number, and makes the warnings. |
+| `code_kind`, `is_return` | 704, 734 | What a statement of a [code block](template.md#code-blocks) is: as its tag, but only `echo` and `print` print. |
+| `Builder::block`, `parse_if`, `parse_switch`, `loop_body` | 915, 1302, 1282, 1205 | Nesting the blocks. |
+| `stmt` | 1333 | The first and last part of a `for`. |
+| `binop`, `concat`, `cast_value`, `whole` | 2111, 1609, 2073, 1660 | Operators and casts. |
+| `compare`, `loose_eq` | 1827, 2002 | The order of values and `==`, as in PHP 8, without recursion. |
+| `on_big_stack`, `with_stack`, `limits` | 2256, 3301, 2277 | The thread and its limits. |
+| `declared_blocks` | 2404 | Reads the `block` configuration. |
+| `exec_block`, `exec`, `exec_inner`, `eval` | 2447, 2457, 2469, 2811 | Running. |
+| `call_with` | 2924 | Calls a function; the built-in ones are in here. |
+| `load` | 3015 | Reads a file and keeps its warnings, once for every file. |
+| `load_function`, `invoke` | 3031, 3070 | Finds and reads a function file, and calls it. |
+| `Type::parse`, `accept` | 482, 555 | Reads a type, and tests a value. |
+| `Type::returned`, `check`, `printed` | 468, 568, 574 | Reads the return type, and checks the value of a call: from `return`, or the printed text. |
+| `key_value` | 3134 | The key that `foreach` gives. |
+| `key_path`, `element_path`, `item`, `element`, `append` | 3142, 2803, 3157, 3182, 3215 | Reading and writing items in brackets. |
+| `load_nodes` | 3254 | Reads a template or compiled JSON from a file. A `.rax` file in a folder named `Function` is read as code. |
+| `load_function_nodes` | 3271 | Reads a function file, from any folder. |
+| `add_frame` | 3282 | Adds `(in name())` to an error. |
 
 **A new built-in function** goes in `call_with`. **A new operator** needs the tokenizer first, then `prec` and `binop` here.
 
@@ -122,7 +125,10 @@ that of the required file, but the message doesn't name the file. At most five f
 |---|---|
 | `if without {{/if}}`, `foreach without {{/foreach}}`, … | A block isn't closed. The line is where it starts. |
 | `unexpected {{/if}}`, `unexpected {{else}}`, `unexpected {{elseif}}` | A closing tag or branch without its block. |
-| `{{break}} can only be used inside while, for or foreach` | Also for `{{continue}}`. |
+| `{{break}} can only be used inside while, for or foreach` | Also for `{{continue}}`. In a `switch` they are allowed too. |
+| `cannot break 2 levels: there are 1 around it` | More than there are loops and `switch` around it. |
+| `break takes a whole number from 1, as in break 2` | `break 0`, `break -1`, `break 1 + 1`. With a variable it ends in what that holds: `…, not string`. |
+| `unexpected '$a' after break` | Something else after it, such as `break $a + 1`: often a missing `;`. |
 | `expected exactly one condition` | `{{if()}}` or `{{if($a, $b)}}`. |
 | `for expects 'init; condition; step'` | Not two `;`. |
 | `foreach expects 'list as $value' or 'list as $key => $value'` | Another form in the tag. |

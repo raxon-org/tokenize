@@ -76,6 +76,7 @@ New:
   and `$a[] = 1`.
 - [Modifiers](template.md#modifiers): `$a|>name:1`.
 - [Code blocks](template.md#code-blocks): `{{code}} … {{/code}}` with statements as in PHP, such as `echo`, `print` and `switch`.
+- [`break 2` and `continue 2`](template.md#choices-and-loops), and higher numbers, with a [warning](main.rs.md#warnings) for `continue` in a `switch`.
 - The operators `&` `|` `^` `<<` `>>` `~`, with `&=` `|=` `^=` `<<=` `>>=`, and `<>`.
 - What the newer tokenizer can do, such as comments in tags: see
   [its list](../tokenize/README.md#bug-fixes-compared-to-the-original).
@@ -99,7 +100,6 @@ Changed:
 
 - `+` joins when one side is a text: `'5' + 1` is `51`, where PHP gives 6. Text that is no number is an error in other
   arithmetic.
-- `continue` in a [`switch`](template.md#switch) goes on with the loop around it. In PHP it ends the `switch`, as `break` does.
 - Booleans print as `true` and `false`. PHP prints `1` and nothing.
 - `(int) 'abc'` is an error. PHP gives 0.
 - A dot in a key separates two keys, see [`data`](../tokenize/data.md#a-dot-always-separates-keys).
